@@ -1,0 +1,235 @@
+/**
+ * The plain-DOM renderer: `createSvgGraph(container, graph, options)` draws the scene as one SVG
+ * (groups behind, edges, nodes, labels) with no framework, and returns a handle to update it, move
+ * the view, read the selection and tear it down. Pan, pinch, wheel-zoom and tap come from
+ * `attachGestures`; what is under a tap comes from the pure `hitTest`. Everything the page can
+ * change goes through `update`, which redraws from the scene (a few hundred nodes is cheap; the
+ * view transform is one `transform` attribute, so panning and zooming never rebuild the scene).
+ */
+
+import type { CanonicalGraph } from '@zodal/graph-core';
+import { attachGestures } from './gestures.js';
+import { hitTest, type Hit } from './hit.js';
+import { buildScene, type Scene, type SceneOptions } from './scene.js';
+import { fitTransform, toGraph, IDENTITY, type Transform } from './transform.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export interface SvgGraphOptions extends SceneOptions {
+  /** Called with what a tap landed on (`null` for empty space). */
+  onTap?: (hit: Hit, event: Event) => void;
+  /** Called when the pointer moves over a different element (a mouse only). */
+  onHover?: (hit: Hit) => void;
+  /** Tapping a node toggles it in the selection (`'single'`: it replaces it). Default `'single'`; `'none'` leaves selection to the caller. */
+  selectMode?: 'single' | 'multiple' | 'none';
+  /** Called whenever the selection changes. */
+  onSelect?: (ids: string[]) => void;
+  /** Zoom limits. */
+  minZoom?: number;
+  maxZoom?: number;
+  /** Space around the graph when fitted, in px. */
+  padding?: number;
+  /** Fit the graph into view on creation and whenever the graph changes. Default `true`. */
+  autoFit?: boolean;
+  /** Extra reach of a tap in px (a finger is wide). */
+  touchRadius?: number;
+  /** Largest movement in px, and longest press in ms, that still count as a tap. */
+  tapSlop?: number;
+  tapMs?: number;
+  /** Wheel sensitivity. */
+  wheelSpeed?: number;
+  /** Show labels under the nodes when the zoom is at least this (declutter a large graph). Default 0.5. */
+  labelMinZoom?: number;
+  /** The document to build the SVG in (a test's, or an iframe's). */
+  document?: Document;
+}
+
+export interface SvgGraphView {
+  /** The `<svg>` element. */
+  readonly element: SVGSVGElement;
+  /** The scene as drawn. */
+  readonly scene: Scene;
+  /** Redraw with a new graph and / or options (merged over the last). */
+  update(graph?: CanonicalGraph, options?: Partial<SvgGraphOptions>): void;
+  getTransform(): Transform;
+  setTransform(t: Transform): void;
+  /** Fit the whole graph into the view. */
+  fit(): void;
+  /** The selected ids. */
+  getSelection(): string[];
+  setSelection(ids: Iterable<string>): void;
+  destroy(): void;
+}
+
+const DEFAULTS = {
+  selectMode: 'single' as 'single' | 'multiple' | 'none',
+  minZoom: 0.05,
+  maxZoom: 8,
+  padding: 24,
+  autoFit: true,
+  touchRadius: 10,
+  tapSlop: 6,
+  tapMs: 500,
+  wheelSpeed: 0.0015,
+  labelMinZoom: 0.5,
+} as const;
+
+export function createSvgGraph(container: Element, graph: CanonicalGraph, options: SvgGraphOptions = {}): SvgGraphView {
+  const doc = options.document ?? container.ownerDocument;
+  const el = <K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] => {
+    const node = doc.createElementNS(SVG_NS, name);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    return node;
+  };
+
+  let current = graph;
+  let opts: SvgGraphOptions = { ...options };
+  let selection = new Set<string>([...(options.selected ?? [])].map(String));
+  let transform: Transform = IDENTITY;
+  let hovered: string | null = null;
+  const cfg = <K extends keyof typeof DEFAULTS>(key: K): (typeof DEFAULTS)[K] => (opts[key] ?? DEFAULTS[key]) as (typeof DEFAULTS)[K];
+
+  const svg = el('svg', { width: '100%', height: '100%', role: 'img' });
+  svg.style.touchAction = 'none'; // the gestures are ours, not the browser's
+  svg.style.userSelect = 'none';
+  const defs = el('defs');
+  const marker = el('marker', { id: 'zg-arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse', markerUnits: 'strokeWidth' });
+  marker.appendChild(el('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: 'context-stroke' }));
+  defs.appendChild(marker);
+  const world = el('g', { class: 'zg-world' });
+  const gGroups = el('g', { class: 'zg-groups' });
+  const gEdges = el('g', { class: 'zg-edges' });
+  const gNodes = el('g', { class: 'zg-nodes' });
+  const gLabels = el('g', { class: 'zg-labels', 'pointer-events': 'none' });
+  world.append(gGroups, gEdges, gNodes, gLabels);
+  svg.append(defs, world);
+  container.appendChild(svg);
+
+  let scene: Scene = buildScene(current, { ...opts, selected: selection });
+
+  const size = (): { width: number; height: number } => {
+    const r = (container as HTMLElement).getBoundingClientRect?.();
+    return { width: r?.width || Number(svg.getAttribute('data-width')) || 800, height: r?.height || Number(svg.getAttribute('data-height')) || 600 };
+  };
+  const limits = (): { minZoom: number; maxZoom: number } => ({ minZoom: cfg('minZoom'), maxZoom: cfg('maxZoom') });
+
+  const applyTransform = (): void => {
+    world.setAttribute('transform', `translate(${transform.x} ${transform.y}) scale(${transform.k})`);
+    gLabels.setAttribute('display', transform.k >= cfg('labelMinZoom') ? 'inline' : 'none');
+  };
+
+  const draw = (): void => {
+    for (const g of [gGroups, gEdges, gNodes, gLabels]) g.replaceChildren();
+    for (const g of scene.groups) {
+      const { minX, minY, maxX, maxY } = g.box;
+      const rect = el('rect', { x: minX, y: minY, width: maxX - minX, height: maxY - minY, rx: 14, fill: g.fill, stroke: g.stroke, 'data-group': g.name });
+      const title = el('text', { x: minX + 10, y: minY + 16, 'font-size': 12, fill: g.stroke, 'pointer-events': 'none' });
+      title.textContent = g.name;
+      gGroups.append(rect, title);
+    }
+    for (const e of scene.edges) {
+      const line = el('line', { x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, stroke: e.stroke, 'stroke-width': e.width, opacity: e.opacity, 'data-edge': e.id });
+      if (e.dashed) line.setAttribute('stroke-dasharray', '5 4');
+      if (e.directed) line.setAttribute('marker-end', 'url(#zg-arrow)');
+      gEdges.appendChild(line);
+    }
+    for (const n of scene.nodes) {
+      gNodes.appendChild(el('circle', { cx: n.x, cy: n.y, r: n.r, fill: n.fill, stroke: n.stroke, 'stroke-width': n.selected ? 3 : 1.5, opacity: n.opacity, 'data-node': n.id }));
+      if (n.label) {
+        const text = el('text', { x: n.x, y: n.y + n.r + 13, 'text-anchor': 'middle', 'font-size': 12, fill: 'currentColor', opacity: n.opacity });
+        text.textContent = n.label;
+        gLabels.appendChild(text);
+      }
+    }
+    applyTransform();
+  };
+
+  const rebuild = (): void => {
+    scene = buildScene(current, { ...opts, selected: selection });
+    (view as { scene: Scene }).scene = scene;
+    draw();
+  };
+
+  const fit = (): void => {
+    const { width, height } = size();
+    transform = fitTransform(scene.bounds, width, height, cfg('padding'), limits());
+    applyTransform();
+  };
+
+  const hitAt = (sx: number, sy: number): Hit => {
+    const g = toGraph(transform, sx, sy);
+    return hitTest(scene, g.x, g.y, cfg('touchRadius') / transform.k);
+  };
+
+  const emitSelection = (): void => opts.onSelect?.([...selection]);
+  const select = (hit: Hit): void => {
+    const mode = cfg('selectMode');
+    if (mode === 'none') return;
+    const id = hit && hit.kind !== 'group' ? hit.id : null;
+    const next = new Set(mode === 'multiple' ? selection : []);
+    if (id !== null) {
+      if (mode === 'multiple' && next.has(id)) next.delete(id);
+      else next.add(id);
+    }
+    if (next.size === selection.size && [...next].every((x) => selection.has(x))) return;
+    selection = next;
+    rebuild();
+    emitSelection();
+  };
+
+  const detach = attachGestures(svg, {
+    ...{ get: () => transform, set: (t: Transform) => { transform = t; applyTransform(); } },
+    get minZoom() { return cfg('minZoom'); },
+    get maxZoom() { return cfg('maxZoom'); },
+    get tapSlop() { return cfg('tapSlop'); },
+    get tapMs() { return cfg('tapMs'); },
+    get wheelSpeed() { return cfg('wheelSpeed'); },
+    onTap: (sx, sy, event) => {
+      const hit = hitAt(sx, sy);
+      opts.onTap?.(hit, event);
+      select(hit);
+    },
+    onHover: (sx, sy) => {
+      const hit = hitAt(sx, sy);
+      const id = hit ? `${hit.kind}:${hit.id}` : null;
+      if (id === hovered) return;
+      hovered = id;
+      opts.onHover?.(hit);
+    },
+  });
+
+  const view: SvgGraphView = {
+    element: svg,
+    scene,
+    update(nextGraph, nextOptions) {
+      const graphChanged = nextGraph !== undefined && nextGraph !== current;
+      if (nextGraph) current = nextGraph;
+      if (nextOptions) {
+        opts = { ...opts, ...nextOptions };
+        if (nextOptions.selected) selection = new Set([...nextOptions.selected].map(String));
+      }
+      rebuild();
+      if (graphChanged && cfg('autoFit')) fit();
+    },
+    getTransform: () => transform,
+    setTransform(t) {
+      transform = t;
+      applyTransform();
+    },
+    fit,
+    getSelection: () => [...selection],
+    setSelection(ids) {
+      selection = new Set([...ids].map(String));
+      rebuild();
+      emitSelection();
+    },
+    destroy() {
+      detach();
+      svg.remove();
+    },
+  };
+
+  draw();
+  if (cfg('autoFit')) fit();
+  return view;
+}

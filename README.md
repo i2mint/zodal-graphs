@@ -19,6 +19,7 @@ published to npm at `0.1.0`:
 | [`@zodal/graph-runtime`](packages/graph-runtime) | In-browser dataflow execution engine for func graphs (topo run, step, incremental recompute) |
 | [`@zodal/graph-compute`](packages/graph-compute) | Renderer-agnostic graph-theory and provenance overlay engine (computed once on the graphology hub) |
 | [`@zodal/graph-sigma`](packages/graph-sigma) | Large-sparse WebGL viz renderer (sigma.js over the graphology hub) |
+| [`@zodal/graph-svg`](packages/graph-svg) | A renderer that needs no framework: plain-DOM SVG (pan, pinch, tap, labels, compound groups) and a one-file IIFE build with the layouts inside |
 | [`@zodal/graph-react-flow`](packages/graph-react-flow) | React Flow typed-port editor renderer (connection validation driven by canonical port types) |
 | [`@zodal/graph-table`](packages/graph-table) | Table / matrix / form lenses — data shaping + TanStack table + heat-cell matrix |
 | [`@zodal/graph-timeline`](packages/graph-timeline) | ELAN-style interval-tier timeline — rational time, half-open intervals, Allen's 13 relations |

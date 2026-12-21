@@ -1,0 +1,29 @@
+# A renderer that needs no framework (`@zodal/graph-svg`)
+
+Design note for [i2mint/zodal-graphs#69](https://github.com/i2mint/zodal-graphs/issues/69).
+
+## The need
+
+Every renderer here needs React (sigma through React, React Flow, the table, the timeline), and none ships a prebuilt single-file bundle. A page that must be one self-contained file with no build step (a report rendered by a Python tool, for example) can use the canonical model as its data shape and nothing else, so it has to bring its own renderer. A consumer with 150 to 600 nodes in about eight types, switchable layouts and touch, ended up inlining a vendored Cytoscape.js.
+
+## The decision
+
+One new package, `@zodal/graph-svg`, in three layers with a seam at each:
+
+1. **Scene** (`scene.ts`, pure): the canonical graph, positions and style become plain shapes (circles, lines pulled back to the node rims, group boxes, labels). Positions come from `@zodal/graph-layout`, or from the caller node by node. Style is a default (a colour per node `type`) that `nodeStyle` / `edgeStyle` / `groupBy` hooks override. No DOM, so it tests in node and a canvas or server renderer can draw the same scene.
+2. **Transform and hit test** (`transform.ts`, `hit.ts`, pure): `{ k, x, y }` with `zoomAt` (the point under the pointer stays fixed), `fitTransform`, and `hitTest` (node, then edge, then group, with a touch reach).
+3. **DOM** (`gestures.ts`, `view.ts`): one `<svg>`; pan, pinch, wheel and tap on pointer events; `createSvgGraph` returns `update`, `fit`, `setSelection`, `destroy`. Panning and zooming change one `transform` attribute; the scene is rebuilt only when the graph, the options or the selection change.
+
+Why SVG and not canvas: text stays text (selectable, crisp, translatable), a tap can be a real DOM target later, and a few hundred elements is cheap. The honest limit is about 800 nodes (`svgCapabilities.maxComfortableNodes`); beyond that `@zodal/graph-sigma` is the renderer, and the scene is the part a canvas renderer would reuse.
+
+The one-file build is a second tsup target: an IIFE with the global `ZodalGraphSvg` and `noExternal: [/^@zodal\//]`, so `@zodal/graph-layout` and what it needs are inside (about 13 kB minified). A test runs the built file as a plain script and draws a laid-out graph.
+
+Dependencies: `@zodal/graph-core` (types) and `@zodal/graph-layout`. No dependency on `@zodal/graph-ui` or any other renderer (satellites do not depend on each other); a registry entry is for the host to build from `svgCapabilities`.
+
+## Not in this slice
+
+- A **force layout** and a **grouped (compound) layout** in `@zodal/graph-layout` (`force` falls back to circular; `hierarchical`, `dagre` and `elk` map to one layered pass). Groups are drawn as boxes around wherever the layout put their nodes.
+- **Parallel edges** (a curve per edge), self-loops, ports, editing.
+- **Overlay styling** from `@zodal/graph-compute` (roles to colours): today a host passes `nodeStyle` / `edgeStyle`; sigma has the same mapping in its headless entry, which belongs in a shared place.
+- A **registry entry** for `@zodal/graph-ui`.
+- Keyboard and screen-reader access (the SVG is `role="img"`; a table lens is the accessible alternative today).
