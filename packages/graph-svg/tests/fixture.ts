@@ -1,0 +1,14 @@
+import type { CanonicalGraph, GraphEdge, GraphNode } from '@zodal/graph-core';
+
+/** A small invented graph: three kinds of node in two groups, one dangling edge. */
+export function demoGraph(): CanonicalGraph {
+  const node = (id: string, type: string, name: string): GraphNode => ({ id, kind: 'entity', type, data: { name } }) as unknown as GraphNode;
+  const edge = (id: string, source: string, target: string): GraphEdge => ({ id, source, target }) as unknown as GraphEdge;
+  return {
+    directed: true,
+    multigraph: false,
+    graph: {},
+    nodes: [node('a', 'person', 'Ada'), node('b', 'person', 'Bo'), node('c', 'place', 'Cairo'), node('d', 'thing', 'Drum')],
+    edges: [edge('e1', 'a', 'b'), edge('e2', 'b', 'c'), edge('e3', 'a', 'd'), edge('dangling', 'a', 'nowhere')],
+  };
+}

@@ -1,8 +1,9 @@
 # zodal-graphs — Agent Dev Guide
 
-> **Stage:** design complete, **pre-implementation**. The repo currently holds research +
-> design + this toolkit. No package code yet. The first build checkpoint is the **canonical
-> data model (P4)**. See [`docs/dev-plan.md`](../docs/dev-plan.md) for the phased plan.
+> **Stage:** **built, nine packages published at 0.1.0 and a tenth (`graph-svg`) not yet**: the canonical model,
+> layout, compute, runtime, the registry and the sigma, React Flow, table, timeline and SVG
+> renderers (see the package table in the root [`README.md`](../README.md)). The research and the
+> design stay in `docs/`. See [`docs/dev-plan.md`](../docs/dev-plan.md) for what is built and planned per horizon.
 
 This file is the **index/map** for agents developing zodal-graphs — it routes you to the
 skill or doc you need. It is *not* the content store: behavioral rules live here and in
