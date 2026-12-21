@@ -40,6 +40,7 @@ export function attachGestures(el: Element, options: GestureOptions): () => void
   let pressedAt = 0;
   let travelled = 0;
   let wasPinch = false;
+  let origin: Pointer = { x: 0, y: 0 }; // where the single pointer went down
 
   const local = (e: PointerLike): Pointer => {
     const r = el.getBoundingClientRect();
@@ -56,6 +57,7 @@ export function attachGestures(el: Element, options: GestureOptions): () => void
     if (options.ignore?.(e.target)) return;
     const id = e.pointerId ?? 0;
     pointers.set(id, local(e));
+    if (pointers.size === 1) origin = local(e);
     (el as Element & { setPointerCapture?: (id: number) => void }).setPointerCapture?.(id);
     if (pointers.size === 1) {
       pressedAt = now();
@@ -82,9 +84,14 @@ export function attachGestures(el: Element, options: GestureOptions): () => void
       options.set(t);
       return;
     }
+    const before = travelled;
     travelled += Math.hypot(here.x - prev.x, here.y - prev.y);
     pointers.set(id, here);
-    if (travelled > options.tapSlop) options.set(panBy(options.get(), here.x - prev.x, here.y - prev.y));
+    if (travelled > options.tapSlop) {
+      // the first move past the slop carries what the slop held back, so the content stays under the finger
+      const [dx, dy] = before <= options.tapSlop ? [here.x - origin.x, here.y - origin.y] : [here.x - prev.x, here.y - prev.y];
+      options.set(panBy(options.get(), dx, dy));
+    }
   };
 
   const up = (event: Event): void => {
@@ -95,16 +102,19 @@ export function attachGestures(el: Element, options: GestureOptions): () => void
     const last = pointers.size === 1;
     pointers.delete(id);
     (el as Element & { releasePointerCapture?: (id: number) => void }).releasePointerCapture?.(id);
-    if (last && !wasPinch && event.type !== 'pointercancel' && travelled <= options.tapSlop && now() - pressedAt <= options.tapMs) {
+    if (last && !wasPinch && event.type !== 'pointercancel' && event.type !== 'lostpointercapture' && travelled <= options.tapSlop && now() - pressedAt <= options.tapMs) {
       options.onTap?.(here.x, here.y, event);
     }
   };
 
   const wheel = (event: Event): void => {
-    const e = event as PointerLike;
+    const e = event as PointerLike & { deltaMode?: number; ctrlKey?: boolean };
     event.preventDefault?.();
     const here = local(e);
-    options.set(zoomAt(options.get(), Math.exp(-(e.deltaY ?? 0) * options.wheelSpeed), here.x, here.y, options));
+    // lines and pages count for more than pixels; a trackpad pinch (a wheel with ctrl) sends small deltas, so it counts for more too
+    const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 500 : 1;
+    const boost = e.ctrlKey ? 10 : 1;
+    options.set(zoomAt(options.get(), Math.exp(-(e.deltaY ?? 0) * unit * boost * options.wheelSpeed), here.x, here.y, options));
   };
 
   const listeners: Array<[string, (e: Event) => void, AddEventListenerOptions?]> = [
@@ -112,6 +122,7 @@ export function attachGestures(el: Element, options: GestureOptions): () => void
     ['pointermove', move],
     ['pointerup', up],
     ['pointercancel', up],
+    ['lostpointercapture', up], // a lost release must not leave a ghost pointer that turns every later touch into a pinch
     ['wheel', wheel, { passive: false }],
   ];
   for (const [type, fn, opts] of listeners) el.addEventListener(type, fn, opts);

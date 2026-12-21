@@ -1,6 +1,6 @@
 # zodal-graphs — Agent Dev Guide
 
-> **Stage:** **built and published (0.1.0 of the first nine packages)**: the canonical model,
+> **Stage:** **built, nine packages published at 0.1.0 and a tenth (`graph-svg`) not yet**: the canonical model,
 > layout, compute, runtime, the registry and the sigma, React Flow, table, timeline and SVG
 > renderers (see the package table in the root [`README.md`](../README.md)). The research and the
 > design stay in `docs/`. See [`docs/dev-plan.md`](../docs/dev-plan.md) for what is built and planned per horizon.

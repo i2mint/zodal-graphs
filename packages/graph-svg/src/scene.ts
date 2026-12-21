@@ -36,9 +36,15 @@ export interface GroupStyle {
   stroke: string;
 }
 
+/** What is selected, by kind (node ids and edge ids are separate namespaces; this is `GraphSelection` without its name). */
+export interface SelectionSets {
+  nodes: ReadonlySet<string>;
+  edges: ReadonlySet<string>;
+}
+
 export interface StyleContext {
   graph: CanonicalGraph;
-  selected: ReadonlySet<string>;
+  selected: SelectionSets;
 }
 
 export interface SceneOptions {
@@ -58,8 +64,8 @@ export interface SceneOptions {
   groupBy?: (node: GraphNode) => string | null | undefined;
   /** Style of a group box, by group name. */
   groupStyle?: (name: string) => Partial<GroupStyle> | void;
-  /** The ids drawn as selected. */
-  selected?: Iterable<string>;
+  /** What is drawn as selected (the shape of `GraphSelection`). */
+  selected?: { nodes?: Iterable<string>; edges?: Iterable<string> };
   /** The colours of the default categorical palette, by node `type` in order of first appearance. */
   palette?: readonly string[];
 }
@@ -117,8 +123,14 @@ export function defaultLabel(node: GraphNode): string {
   return typeof text === 'string' || typeof text === 'number' ? String(text) : String(node.id);
 }
 
-/** Positions for every node: the caller's over the layout's. A node nothing places goes at the origin. */
+/**
+ * Positions for every node: the caller's `positions`, then the layout's, then the node's own `position` hint, else the origin.
+ * With no `layout` option and a `position` on every node, the nodes' hints are used and no layout runs.
+ */
 export function placeNodes(graph: CanonicalGraph, options: SceneOptions = {}): Positions {
+  if (!options.layout && graph.nodes.length > 0 && graph.nodes.every((n) => n.position)) {
+    return Object.fromEntries(graph.nodes.map((n) => [String(n.id), options.positions?.[String(n.id)] ?? n.position!]));
+  }
   // the layout engine reads a dangling edge as a broken graph: give it only the edges whose ends exist
   const ids = new Set(graph.nodes.map((n) => String(n.id)));
   const whole = graph.edges.every((e) => ids.has(String(e.source)) && ids.has(String(e.target)));
@@ -134,7 +146,7 @@ export function placeNodes(graph: CanonicalGraph, options: SceneOptions = {}): P
 
 export function buildScene(graph: CanonicalGraph, options: SceneOptions = {}): Scene {
   const positions = placeNodes(graph, options);
-  const selected: ReadonlySet<string> = new Set([...(options.selected ?? [])].map(String));
+  const selected: SelectionSets = { nodes: new Set([...(options.selected?.nodes ?? [])].map(String)), edges: new Set([...(options.selected?.edges ?? [])].map(String)) };
   const ctx: StyleContext = { graph, selected };
   const palette = options.palette?.length ? options.palette : DEFAULT_PALETTE;
   const typeColor = new Map<string, string>();
@@ -147,7 +159,7 @@ export function buildScene(graph: CanonicalGraph, options: SceneOptions = {}): S
 
   const nodes: SceneNode[] = graph.nodes.map((node) => {
     const id = String(node.id);
-    const isSelected = selected.has(id);
+    const isSelected = selected.nodes.has(id);
     const base: NodeStyle = {
       r: DEFAULT_NODE_RADIUS,
       fill: colorOf(node.type),
@@ -166,7 +178,7 @@ export function buildScene(graph: CanonicalGraph, options: SceneOptions = {}): S
     const b = byId.get(String(edge.target));
     if (!a || !b) continue; // a dangling edge is not drawn
     const id = String(edge.id);
-    const isSelected = selected.has(id);
+    const isSelected = selected.edges.has(id);
     const base: EdgeStyle = { stroke: isSelected ? DEFAULT_SELECTED_STROKE : DEFAULT_EDGE_STROKE, width: isSelected ? 2.5 : 1.5, opacity: 0.8, dashed: false };
     const [x1, y1, x2, y2] = rimToRim(a, b);
     edges.push({ ...base, ...(options.edgeStyle?.(edge, ctx) ?? {}), id, source: a.id, target: b.id, directed: graph.directed, x1, y1, x2, y2, selected: isSelected });

@@ -14,10 +14,15 @@ function distanceToSegment(px: number, py: number, x1: number, y1: number, x2: n
 
 /** `slop` is the extra reach in graph units (a finger is wider than a mouse pointer: pass `touchRadius / k`). */
 export function hitTest(scene: Scene, gx: number, gy: number, slop = 0): Hit {
+  // a node the point is inside (the topmost), else the nearest rim within the finger's reach
+  let near: { id: string; gap: number } | null = null;
   for (let i = scene.nodes.length - 1; i >= 0; i--) {
     const n = scene.nodes[i]!;
-    if (Math.hypot(gx - n.x, gy - n.y) <= n.r + slop) return { kind: 'node', id: n.id };
+    const gap = Math.hypot(gx - n.x, gy - n.y) - n.r;
+    if (gap <= 0) return { kind: 'node', id: n.id };
+    if (gap <= slop && (!near || gap < near.gap)) near = { id: n.id, gap };
   }
+  if (near) return { kind: 'node', id: near.id };
   let best: { id: string; d: number } | null = null;
   for (const e of scene.edges) {
     const d = distanceToSegment(gx, gy, e.x1, e.y1, e.x2, e.y2);

@@ -15,6 +15,12 @@ import { fitTransform, toGraph, IDENTITY, type Transform } from './transform.js'
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** What is selected: node ids and edge ids are separate (the shape of `GraphSelection` in `@zodal/graph-core`). */
+export interface ViewSelection {
+  nodes: string[];
+  edges: string[];
+}
+
 export interface SvgGraphOptions extends SceneOptions {
   /** Called with what a tap landed on (`null` for empty space). */
   onTap?: (hit: Hit, event: Event) => void;
@@ -23,7 +29,7 @@ export interface SvgGraphOptions extends SceneOptions {
   /** Tapping a node toggles it in the selection (`'single'`: it replaces it). Default `'single'`; `'none'` leaves selection to the caller. */
   selectMode?: 'single' | 'multiple' | 'none';
   /** Called whenever the selection changes. */
-  onSelect?: (ids: string[]) => void;
+  onSelect?: (selection: ViewSelection) => void;
   /** Zoom limits. */
   minZoom?: number;
   maxZoom?: number;
@@ -55,9 +61,8 @@ export interface SvgGraphView {
   setTransform(t: Transform): void;
   /** Fit the whole graph into the view. */
   fit(): void;
-  /** The selected ids. */
-  getSelection(): string[];
-  setSelection(ids: Iterable<string>): void;
+  getSelection(): ViewSelection;
+  setSelection(selection: { nodes?: Iterable<string>; edges?: Iterable<string> }): void;
   destroy(): void;
 }
 
@@ -74,6 +79,21 @@ const DEFAULTS = {
   labelMinZoom: 0.5,
 } as const;
 
+/** The triangle at the end of an edge, and the point where the shaft should stop so it does not poke through the tip. */
+function arrowHead(x1: number, y1: number, x2: number, y2: number, width: number): { points: string; baseX: number; baseY: number } | null {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const d = Math.hypot(dx, dy);
+  const len = 5 + 3 * width;
+  if (d <= len) return null; // too short to carry a head
+  const ux = dx / d;
+  const uy = dy / d;
+  const baseX = x2 - ux * len;
+  const baseY = y2 - uy * len;
+  const half = len * 0.42;
+  return { points: `${x2},${y2} ${baseX - uy * half},${baseY + ux * half} ${baseX + uy * half},${baseY - ux * half}`, baseX, baseY };
+}
+
 export function createSvgGraph(container: Element, graph: CanonicalGraph, options: SvgGraphOptions = {}): SvgGraphView {
   const doc = options.document ?? container.ownerDocument;
   const el = <K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] => {
@@ -84,7 +104,8 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
 
   let current = graph;
   let opts: SvgGraphOptions = { ...options };
-  let selection = new Set<string>([...(options.selected ?? [])].map(String));
+  const toSets = (x: { nodes?: Iterable<string>; edges?: Iterable<string> } | undefined): { nodes: Set<string>; edges: Set<string> } => ({ nodes: new Set([...(x?.nodes ?? [])].map(String)), edges: new Set([...(x?.edges ?? [])].map(String)) });
+  let selection = toSets(options.selected);
   let transform: Transform = IDENTITY;
   let hovered: string | null = null;
   const cfg = <K extends keyof typeof DEFAULTS>(key: K): (typeof DEFAULTS)[K] => (opts[key] ?? DEFAULTS[key]) as (typeof DEFAULTS)[K];
@@ -92,17 +113,13 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   const svg = el('svg', { width: '100%', height: '100%', role: 'img' });
   svg.style.touchAction = 'none'; // the gestures are ours, not the browser's
   svg.style.userSelect = 'none';
-  const defs = el('defs');
-  const marker = el('marker', { id: 'zg-arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse', markerUnits: 'strokeWidth' });
-  marker.appendChild(el('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: 'context-stroke' }));
-  defs.appendChild(marker);
   const world = el('g', { class: 'zg-world' });
   const gGroups = el('g', { class: 'zg-groups' });
   const gEdges = el('g', { class: 'zg-edges' });
   const gNodes = el('g', { class: 'zg-nodes' });
   const gLabels = el('g', { class: 'zg-labels', 'pointer-events': 'none' });
   world.append(gGroups, gEdges, gNodes, gLabels);
-  svg.append(defs, world);
+  svg.append(world);
   container.appendChild(svg);
 
   let scene: Scene = buildScene(current, { ...opts, selected: selection });
@@ -128,10 +145,12 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       gGroups.append(rect, title);
     }
     for (const e of scene.edges) {
-      const line = el('line', { x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, stroke: e.stroke, 'stroke-width': e.width, opacity: e.opacity, 'data-edge': e.id });
+      // the arrowhead is a polygon in the edge's colour, not a marker: no id to collide across graphs, no `context-stroke` to support
+      const head = e.directed ? arrowHead(e.x1, e.y1, e.x2, e.y2, e.width) : null;
+      const line = el('line', { x1: e.x1, y1: e.y1, x2: head ? head.baseX : e.x2, y2: head ? head.baseY : e.y2, stroke: e.stroke, 'stroke-width': e.width, opacity: e.opacity, 'data-edge': e.id });
       if (e.dashed) line.setAttribute('stroke-dasharray', '5 4');
-      if (e.directed) line.setAttribute('marker-end', 'url(#zg-arrow)');
       gEdges.appendChild(line);
+      if (head) gEdges.appendChild(el('polygon', { points: head.points, fill: e.stroke, opacity: e.opacity, 'pointer-events': 'none' }));
     }
     for (const n of scene.nodes) {
       gNodes.appendChild(el('circle', { cx: n.x, cy: n.y, r: n.r, fill: n.fill, stroke: n.stroke, 'stroke-width': n.selected ? 3 : 1.5, opacity: n.opacity, 'data-node': n.id }));
@@ -161,17 +180,20 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     return hitTest(scene, g.x, g.y, cfg('touchRadius') / transform.k);
   };
 
-  const emitSelection = (): void => opts.onSelect?.([...selection]);
+  const snapshot = (): ViewSelection => ({ nodes: [...selection.nodes], edges: [...selection.edges] });
+  const emitSelection = (): void => opts.onSelect?.(snapshot());
   const select = (hit: Hit): void => {
     const mode = cfg('selectMode');
     if (mode === 'none') return;
-    const id = hit && hit.kind !== 'group' ? hit.id : null;
-    const next = new Set(mode === 'multiple' ? selection : []);
-    if (id !== null) {
-      if (mode === 'multiple' && next.has(id)) next.delete(id);
-      else next.add(id);
+    const kind = hit && hit.kind !== 'group' ? hit.kind : null;
+    const next = { nodes: new Set(mode === 'multiple' ? selection.nodes : []), edges: new Set(mode === 'multiple' ? selection.edges : []) };
+    if (kind && hit) {
+      const set = kind === 'node' ? next.nodes : next.edges;
+      if (mode === 'multiple' && set.has(hit.id)) set.delete(hit.id);
+      else set.add(hit.id);
     }
-    if (next.size === selection.size && [...next].every((x) => selection.has(x))) return;
+    const same = (a: Set<string>, b: Set<string>): boolean => a.size === b.size && [...a].every((x) => b.has(x));
+    if (same(next.nodes, selection.nodes) && same(next.edges, selection.edges)) return;
     selection = next;
     rebuild();
     emitSelection();
@@ -206,20 +228,21 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       if (nextGraph) current = nextGraph;
       if (nextOptions) {
         opts = { ...opts, ...nextOptions };
-        if (nextOptions.selected) selection = new Set([...nextOptions.selected].map(String));
+        if (nextOptions.selected) selection = toSets(nextOptions.selected);
       }
       rebuild();
       if (graphChanged && cfg('autoFit')) fit();
     },
     getTransform: () => transform,
     setTransform(t) {
+      if (!(Number.isFinite(t.k) && t.k > 0 && Number.isFinite(t.x) && Number.isFinite(t.y))) return; // a bad transform never recovers
       transform = t;
       applyTransform();
     },
     fit,
-    getSelection: () => [...selection],
-    setSelection(ids) {
-      selection = new Set([...ids].map(String));
+    getSelection: snapshot,
+    setSelection(next) {
+      selection = toSets(next);
       rebuild();
       emitSelection();
     },

@@ -9,7 +9,7 @@ libraries rather than building from scratch, and the planning layer turned that 
 an executable, AI-agent-driven build plan.
 
 **The build itself has since shipped.** Nine `@zodal/graph-*` packages are built, tested, and
-published to npm at `0.1.0`:
+published to npm at `0.1.0`, and `@zodal/graph-svg` (built here, not yet published) is the tenth:
 
 | Package | What it is |
 |---|---|

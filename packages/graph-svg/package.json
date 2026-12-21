@@ -31,7 +31,9 @@
     },
     "./iife": "./dist/zodal-graph-svg.iife.js"
   },
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/*.iife.js"
+  ],
   "publishConfig": {
     "access": "public"
   },

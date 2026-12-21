@@ -38,7 +38,7 @@ describe('createSvgGraph: what is drawn', () => {
     expect(v.element.querySelectorAll('circle')).toHaveLength(4);
     expect(v.element.querySelectorAll('line')).toHaveLength(3);
     expect([...v.element.querySelectorAll('.zg-labels text')].map((t) => t.textContent)).toEqual(['Ada', 'Bo', 'Cairo', 'Drum']);
-    expect(v.element.querySelector('line')!.getAttribute('marker-end')).toBe('url(#zg-arrow)');
+    expect(v.element.querySelectorAll('polygon')).toHaveLength(3); // an arrowhead per directed edge, no marker ids to collide
     expect(host.contains(v.element)).toBe(true);
   });
 
@@ -124,13 +124,13 @@ describe('createSvgGraph: gestures', () => {
     fire(v.element, pointer('pointerdown', { x: a.x, y: a.y }));
     fire(v.element, pointer('pointerup', { x: a.x, y: a.y }));
     expect(onTap).toHaveBeenLastCalledWith({ kind: 'node', id: 'a' }, expect.anything());
-    expect(v.getSelection()).toEqual(['a']);
-    expect(onSelect).toHaveBeenLastCalledWith(['a']);
+    expect(v.getSelection()).toEqual({ nodes: ['a'], edges: [] });
+    expect(onSelect).toHaveBeenLastCalledWith({ nodes: ['a'], edges: [] });
     expect(v.element.querySelector('[data-node="a"]')!.getAttribute('stroke-width')).toBe('3');
     fire(v.element, pointer('pointerdown', { x: 5, y: 590 }));
     fire(v.element, pointer('pointerup', { x: 5, y: 590 }));
-    expect(v.getSelection()).toEqual([]);
-    expect(onSelect).toHaveBeenLastCalledWith([]);
+    expect(v.getSelection()).toEqual({ nodes: [], edges: [] });
+    expect(onSelect).toHaveBeenLastCalledWith({ nodes: [], edges: [] });
   });
 
   it("'multiple' toggles each tapped node in and out", () => {
@@ -143,17 +143,17 @@ describe('createSvgGraph: gestures', () => {
     };
     tap(a);
     tap(b);
-    expect(v.getSelection().sort()).toEqual(['a', 'b']);
+    expect(v.getSelection().nodes.sort()).toEqual(['a', 'b']);
     tap(a);
-    expect(v.getSelection()).toEqual(['b']);
+    expect(v.getSelection().nodes).toEqual(['b']);
   });
 
   it('setSelection redraws the selected nodes and tells the caller', () => {
     const onSelect = vi.fn();
     const v = mount({ onSelect });
-    v.setSelection(['c']);
+    v.setSelection({ nodes: ['c'] });
     expect(v.element.querySelector('[data-node="c"]')!.getAttribute('stroke-width')).toBe('3');
-    expect(onSelect).toHaveBeenCalledWith(['c']);
+    expect(onSelect).toHaveBeenCalledWith({ nodes: ['c'], edges: [] });
   });
 
   it('a mouse passing over reports the element under it once', () => {
@@ -174,5 +174,92 @@ describe('createSvgGraph: gestures', () => {
     fire(el, pointer('pointerdown', { x: 300, y: 300 }));
     fire(el, pointer('pointermove', { x: 380, y: 300 }));
     expect(v.getTransform()).toEqual(t);
+  });
+});
+
+describe('createSvgGraph: review fixes', () => {
+  const tapAt = (v: SvgGraphView, p: { x: number; y: number }): void => {
+    fire(v.element, pointer('pointerdown', p));
+    fire(v.element, pointer('pointerup', p));
+  };
+
+  it('a node id and an edge id that are the same string are selected apart', () => {
+    const g = demoGraph();
+    g.edges[0]!.id = 'c' as never; // an edge called like the node `c`
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    host.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    view = createSvgGraph(host, g, { layout: { algorithm: 'preset', positions: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, c: { x: 100, y: 100 }, d: { x: 0, y: 100 } } } });
+    const mid = screenOf(view, 50, 0);
+    tapAt(view, mid);
+    expect(view.getSelection()).toEqual({ nodes: [], edges: ['c'] });
+    expect(view.scene.nodes.find((n) => n.id === 'c')!.selected).toBe(false);
+    expect(view.scene.edges.find((e) => e.id === 'c')!.selected).toBe(true);
+  });
+
+  it('a drag is not a tap, and the content follows the finger the whole way', () => {
+    const onTap = vi.fn();
+    const v = mount({ onTap });
+    const before = v.getTransform();
+    fire(v.element, pointer('pointerdown', { x: 300, y: 300 }));
+    fire(v.element, pointer('pointermove', { x: 320, y: 300 }));
+    fire(v.element, pointer('pointermove', { x: 340, y: 300 }));
+    fire(v.element, pointer('pointerup', { x: 340, y: 300 }));
+    expect(onTap).not.toHaveBeenCalled();
+    expect(v.getTransform().x - before.x).toBe(40); // all of the finger's travel, none lost to the tap slop
+  });
+
+  it('a press held too long is not a tap', () => {
+    const onTap = vi.fn();
+    const v = mount({ onTap, tapMs: 50 });
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1000);
+      fire(v.element, pointer('pointerdown', { x: 300, y: 300 }));
+      vi.setSystemTime(1500);
+      fire(v.element, pointer('pointerup', { x: 300, y: 300 }));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('a lost pointer capture frees the pointer: the next tap is a tap, not half of a pinch', () => {
+    const onTap = vi.fn();
+    const v = mount({ onTap });
+    fire(v.element, pointer('pointerdown', { id: 7, x: 300, y: 300 }));
+    fire(v.element, pointer('lostpointercapture', { id: 7, x: 300, y: 300 }));
+    fire(v.element, pointer('pointerdown', { id: 8, x: 10, y: 590 }));
+    fire(v.element, pointer('pointerup', { id: 8, x: 10, y: 590 }));
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('a trackpad pinch (a wheel with ctrl) zooms faster than a plain wheel of the same delta, and a line wheel more than a pixel one', () => {
+    const v = mount();
+    const zoomBy = (extra: Record<string, unknown>): number => {
+      v.setTransform({ k: 1, x: 0, y: 0 });
+      fire(v.element, Object.assign(new Event('wheel', { bubbles: true, cancelable: true }), { clientX: 400, clientY: 300, deltaY: -2 }, extra));
+      return v.getTransform().k;
+    };
+    const plain = zoomBy({});
+    expect(zoomBy({ ctrlKey: true })).toBeGreaterThan(plain);
+    expect(zoomBy({ deltaMode: 1 })).toBeGreaterThan(plain);
+  });
+
+  it('a bad transform is refused', () => {
+    const v = mount();
+    const t = v.getTransform();
+    v.setTransform({ k: 0, x: 0, y: 0 });
+    v.setTransform({ k: Number.NaN, x: 0, y: 0 });
+    expect(v.getTransform()).toEqual(t);
+  });
+
+  it('node position hints are used when no layout is given', () => {
+    const g = demoGraph();
+    g.nodes.forEach((n, i) => (n.position = { x: i * 50, y: 7 }));
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    view = createSvgGraph(host, g);
+    expect(view.scene.nodes.map((n) => [n.x, n.y])).toEqual([[0, 7], [50, 7], [100, 7], [150, 7]]);
   });
 });

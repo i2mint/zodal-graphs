@@ -32,7 +32,7 @@ describe('buildScene', () => {
       nodeStyle: (n) => (n.id === 'a' ? { r: 30, fill: '#000' } : undefined),
       edgeStyle: (e) => (e.id === 'e1' ? { dashed: true } : undefined),
       label: (n) => String(n.id).toUpperCase(),
-      selected: ['b', 'e2'],
+      selected: { nodes: ['b'], edges: ['e2'] },
     });
     const byId = Object.fromEntries(scene.nodes.map((n) => [n.id, n]));
     expect([byId.c!.x, byId.c!.y]).toEqual([500, 500]);
@@ -93,6 +93,15 @@ describe('hitTest', () => {
     expect(hitTest(scene, 50, 0)).toEqual({ kind: 'edge', id: 'e1' });
     expect(hitTest(scene, 50, -20)).toEqual({ kind: 'group', id: 'people' });
     expect(hitTest(scene, 400, 400)).toBeNull();
+  });
+
+  it('zoomed far out the reach is wide, but a tap in the middle of a node is that node, and between two the nearer rim wins', () => {
+    const wide = 200; // the reach in graph units at a low zoom
+    expect(hitTest(scene, 0, 0, wide)).toEqual({ kind: 'node', id: 'a' });
+    expect(hitTest(scene, 100, 0, wide)).toEqual({ kind: 'node', id: 'b' });
+    expect(hitTest(scene, 100, 100, wide)).toEqual({ kind: 'node', id: 'c' });
+    expect(hitTest(scene, 30, 0, wide)).toEqual({ kind: 'node', id: 'a' }); // 30 from a, 70 from b
+    expect(hitTest(scene, 70, 0, wide)).toEqual({ kind: 'node', id: 'b' });
   });
 
   it('a fat finger reaches further (slop)', () => {
