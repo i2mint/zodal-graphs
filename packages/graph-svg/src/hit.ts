@@ -1,4 +1,4 @@
-/** Which element is under a graph point: the topmost node, else the nearest edge within a tolerance, else nothing. Pure. */
+/** Which element is under a graph point: the node the point is inside (the topmost), else the nearest node rim or edge within the reach, else a group, else nothing. Pure. */
 
 import type { Scene } from './scene.js';
 

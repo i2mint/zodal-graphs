@@ -101,6 +101,11 @@ export function attachGestures(el: Element, options: GestureOptions): () => void
     const here = local(e);
     const last = pointers.size === 1;
     pointers.delete(id);
+    if (pointers.size === 1) {
+      // a pinch ended with one finger left: it pans from where it is, at once (and `wasPinch` keeps it from being a tap)
+      origin = [...pointers.values()][0]!;
+      travelled = options.tapSlop + 1;
+    }
     (el as Element & { releasePointerCapture?: (id: number) => void }).releasePointerCapture?.(id);
     if (last && !wasPinch && event.type !== 'pointercancel' && event.type !== 'lostpointercapture' && travelled <= options.tapSlop && now() - pressedAt <= options.tapMs) {
       options.onTap?.(here.x, here.y, event);
@@ -114,7 +119,8 @@ export function attachGestures(el: Element, options: GestureOptions): () => void
     // lines and pages count for more than pixels; a trackpad pinch (a wheel with ctrl) sends small deltas, so it counts for more too
     const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 500 : 1;
     const boost = e.ctrlKey ? 10 : 1;
-    options.set(zoomAt(options.get(), Math.exp(-(e.deltaY ?? 0) * unit * boost * options.wheelSpeed), here.x, here.y, options));
+    const exponent = Math.max(-0.5, Math.min(0.5, -(e.deltaY ?? 0) * unit * boost * options.wheelSpeed)); // one event never zooms more than about 1.65x
+    options.set(zoomAt(options.get(), Math.exp(exponent), here.x, here.y, options));
   };
 
   const listeners: Array<[string, (e: Event) => void, AddEventListenerOptions?]> = [

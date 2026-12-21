@@ -84,8 +84,8 @@ function arrowHead(x1: number, y1: number, x2: number, y2: number, width: number
   const dx = x2 - x1;
   const dy = y2 - y1;
   const d = Math.hypot(dx, dy);
-  const len = 5 + 3 * width;
-  if (d <= len) return null; // too short to carry a head
+  if (d < 2) return null; // no length to point along
+  const len = Math.min(5 + 3 * width, d * 0.6); // a short edge gets a smaller head, not none
   const ux = dx / d;
   const uy = dy / d;
   const baseX = x2 - ux * len;

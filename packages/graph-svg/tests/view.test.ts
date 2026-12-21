@@ -202,6 +202,8 @@ describe('createSvgGraph: review fixes', () => {
     const v = mount({ onTap });
     const before = v.getTransform();
     fire(v.element, pointer('pointerdown', { x: 300, y: 300 }));
+    fire(v.element, pointer('pointermove', { x: 304, y: 300 })); // inside the slop: no pan yet
+    expect(v.getTransform().x).toBe(before.x);
     fire(v.element, pointer('pointermove', { x: 320, y: 300 }));
     fire(v.element, pointer('pointermove', { x: 340, y: 300 }));
     fire(v.element, pointer('pointerup', { x: 340, y: 300 }));
@@ -261,5 +263,37 @@ describe('createSvgGraph: review fixes', () => {
     document.body.appendChild(host);
     view = createSvgGraph(host, g);
     expect(view.scene.nodes.map((n) => [n.x, n.y])).toEqual([[0, 7], [50, 7], [100, 7], [150, 7]]);
+  });
+});
+
+describe('createSvgGraph: after a pinch', () => {
+  it('the finger left pans from where it is, whichever finger lifts first: no jump', () => {
+    for (const lifts of [2, 1]) {
+      const v = mount();
+      v.setTransform({ k: 1, x: 0, y: 0 });
+      fire(v.element, pointer('pointerdown', { id: 1, x: 300, y: 300 }));
+      fire(v.element, pointer('pointerdown', { id: 2, x: 400, y: 300 }));
+      fire(v.element, pointer('pointermove', { id: 1, x: 150, y: 300 })); // a pinch before either finger moved far
+      fire(v.element, pointer('pointerup', { id: lifts, x: lifts === 1 ? 150 : 400, y: 300 }));
+      const left = lifts === 2 ? { id: 1, x: 150 } : { id: 2, x: 400 };
+      const before = v.getTransform();
+      fire(v.element, pointer('pointermove', { id: left.id, x: left.x + 7, y: 300 }));
+      expect(v.getTransform().x - before.x).toBe(7); // by the finger's own 7 px, not by a distance from a stale start
+      v.destroy();
+      host.remove();
+    }
+  });
+
+  it('a directed edge too short for a full head still shows a smaller one; a wheel notch with ctrl is bounded', () => {
+    const v = mount({ layout: { algorithm: 'preset', positions: { a: { x: 0, y: 0 }, b: { x: 30, y: 0 }, c: { x: 100, y: 100 }, d: { x: 0, y: 100 } } } });
+    expect(v.element.querySelectorAll('polygon').length).toBe(3);
+    const line = v.element.querySelector('[data-edge="e1"]')!;
+    const poly = v.element.querySelectorAll('polygon')[0]!;
+    const tip = poly.getAttribute('points')!.split(' ')[0]!;
+    expect(Number(tip.split(',')[0])).toBeCloseTo(30 - 14, 6); // the rim of b
+    expect(Number(line.getAttribute('x2'))).toBeLessThan(30 - 14); // the shaft stops short of the tip
+    v.setTransform({ k: 1, x: 0, y: 0 });
+    fire(v.element, Object.assign(new Event('wheel', { bubbles: true, cancelable: true }), { clientX: 400, clientY: 300, deltaY: -100, ctrlKey: true }));
+    expect(v.getTransform().k).toBeLessThan(1.7);
   });
 });

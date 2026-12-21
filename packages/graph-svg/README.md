@@ -27,7 +27,7 @@ No build step, one file:
 </script>
 ```
 
-The file is `dist/zodal-graph-svg.iife.js` (about 13 kB, minified, the layouts included; also at `@zodal/graph-svg/iife`).
+The file is `dist/zodal-graph-svg.iife.js` (about 14 kB, minified, the layouts included; also at `@zodal/graph-svg/iife`).
 
 ## What it does, and does not
 
