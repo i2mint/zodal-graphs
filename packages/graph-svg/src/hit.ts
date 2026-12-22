@@ -1,6 +1,7 @@
 /** Which element is under a graph point: the node the point is inside (the topmost), else the nearest node rim or edge within the reach, else a group, else nothing. Pure. */
 
-import type { Scene } from './scene.js';
+import { edgePoints } from './curve.js';
+import type { Scene, SceneEdge } from './scene.js';
 
 export type Hit = { kind: 'node'; id: string } | { kind: 'edge'; id: string } | { kind: 'group'; id: string } | null;
 
@@ -10,6 +11,11 @@ function distanceToSegment(px: number, py: number, x1: number, y1: number, x2: n
   const len2 = dx * dx + dy * dy;
   const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function distanceToEdge(px: number, py: number, edge: SceneEdge): number {
+  const points = edgePoints(edge);
+  return Math.min(...points.slice(1).map((p, i) => distanceToSegment(px, py, points[i]!.x, points[i]!.y, p.x, p.y)));
 }
 
 /** `slop` is the extra reach in graph units (a finger is wider than a mouse pointer: pass `touchRadius / k`). */
@@ -25,7 +31,7 @@ export function hitTest(scene: Scene, gx: number, gy: number, slop = 0): Hit {
   if (near) return { kind: 'node', id: near.id };
   let best: { id: string; d: number } | null = null;
   for (const e of scene.edges) {
-    const d = distanceToSegment(gx, gy, e.x1, e.y1, e.x2, e.y2);
+    const d = distanceToEdge(gx, gy, e);
     if (d <= e.width / 2 + slop && (!best || d < best.d)) best = { id: e.id, d };
   }
   if (best) return { kind: 'edge', id: best.id };

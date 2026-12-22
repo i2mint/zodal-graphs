@@ -14,7 +14,7 @@ export const svgCapabilities: RendererCapabilities = {
   compoundNodes: true, // `groupBy` draws a box around a group's nodes
   directed: true,
   undirected: true,
-  multigraph: false, // parallel edges are drawn on top of each other
+  multigraph: true, // parallel edges bow apart, loops nest at the upper right of their node
   provenanceOverlay: false, // style hooks can colour by overlay, but no overlay is built in yet
   watchesValues: false,
   intervals: false,

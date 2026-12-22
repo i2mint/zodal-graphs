@@ -8,6 +8,10 @@ const file = resolve(process.cwd(), 'dist/zodal-graph-svg.iife.js'); // vitest r
 
 // The one-file build is a product of `pnpm build`; the test runs where it exists (turbo builds before it tests).
 describe.skipIf(!existsSync(file))('the one-file build', () => {
+  it('is small: no schema library comes along with the layouts', () => {
+    expect(readFileSync(file).length).toBeLessThan(40_000); // about 20 kB; a package under it that loses `sideEffects: false` brings Zod in, at 350 kB
+  });
+
   it('runs as a plain script with no module system and draws a laid-out graph, the layouts inside', () => {
     const source = readFileSync(file, 'utf8');
     expect(source).not.toMatch(/\brequire\(|\bimport\s*\(|^import\s/m); // nothing left to resolve

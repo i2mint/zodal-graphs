@@ -42,6 +42,22 @@ describe('createSvgGraph: what is drawn', () => {
     expect(host.contains(v.element)).toBe(true);
   });
 
+  it('draws parallel edges and loops as curves, each with its arrowhead and its own tap', () => {
+    const graph = demoGraph();
+    const extra = [['back', 'b', 'a'], ['self', 'c', 'c']].map(([id, source, target]) => ({ id, source, target }) as unknown as (typeof graph.edges)[number]);
+    const onTap = vi.fn();
+    const v = mount({ onTap });
+    v.update({ ...graph, edges: [...graph.edges, ...extra] });
+    expect([...v.element.querySelectorAll('path')].map((p) => [p.getAttribute('data-edge'), p.getAttribute('fill'), /[QC]/.exec(p.getAttribute('d')!)![0]])).toEqual([['e1', 'none', 'Q'], ['back', 'none', 'Q'], ['self', 'none', 'C']]);
+    expect(v.element.querySelectorAll('polygon')).toHaveLength(5);
+    for (const [y, id] of [[9, 'e1'], [-9, 'back']] as const) {
+      const p = screenOf(v, 50, y);
+      fire(v.element, pointer('pointerdown', p));
+      fire(v.element, pointer('pointerup', p));
+      expect(onTap.mock.lastCall![0]).toEqual({ kind: 'edge', id });
+    }
+  });
+
   it('draws compound groups behind the nodes, with their name', () => {
     const v = mount({ groupBy: (n) => (n.type === 'person' ? 'people' : null) });
     expect(v.element.querySelectorAll('.zg-groups rect')).toHaveLength(1);

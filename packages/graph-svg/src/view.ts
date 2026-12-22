@@ -146,8 +146,13 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     }
     for (const e of scene.edges) {
       // the arrowhead is a polygon in the edge's colour, not a marker: no id to collide across graphs, no `context-stroke` to support
-      const head = e.directed ? arrowHead(e.x1, e.y1, e.x2, e.y2, e.width) : null;
-      const line = el('line', { x1: e.x1, y1: e.y1, x2: head ? head.baseX : e.x2, y2: head ? head.baseY : e.y2, stroke: e.stroke, 'stroke-width': e.width, opacity: e.opacity, 'data-edge': e.id });
+      const before = e.bend.at(-1) ?? { x: e.x1, y: e.y1 }; // the edge arrives from its last control point
+      const head = e.directed ? arrowHead(before.x, before.y, e.x2, e.y2, e.width) : null;
+      const end = head ? { x: head.baseX, y: head.baseY } : { x: e.x2, y: e.y2 };
+      const stroke = { stroke: e.stroke, 'stroke-width': e.width, opacity: e.opacity, 'data-edge': e.id };
+      const line = e.bend.length === 0
+        ? el('line', { x1: e.x1, y1: e.y1, x2: end.x, y2: end.y, ...stroke })
+        : el('path', { d: `M${e.x1} ${e.y1} ${e.bend.length === 1 ? 'Q' : 'C'}${[...e.bend, end].map((p) => `${p.x} ${p.y}`).join(' ')}`, fill: 'none', ...stroke });
       if (e.dashed) line.setAttribute('stroke-dasharray', '5 4');
       gEdges.appendChild(line);
       if (head) gEdges.appendChild(el('polygon', { points: head.points, fill: e.stroke, opacity: e.opacity, 'pointer-events': 'none' }));
