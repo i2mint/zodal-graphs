@@ -120,6 +120,17 @@ describe('groupBy (compound layouts, #71)', () => {
     expect(p['g2n0'].y - p['g1n1'].y).toBe(200);
   });
 
+  it('a dangling edge changes nothing, and the callbacks see the whole graph', () => {
+    const g = clusters(3, 3);
+    const more = { ...g, edges: [...g.edges, e('d1', 'g0n0', 'ghost'), e('d2', 'ghost', 'g2n1'), e('d3', 'ghost', 'gone')] };
+    const seen = new Set<unknown>();
+    const seeing = (id: string, graph: unknown) => (seen.add(graph), groupOf(id));
+    for (const algorithm of ['hierarchical', 'force'] as const) expect(layout(more, { algorithm }, { groupBy: seeing })).toEqual(layout(g, { algorithm }, { groupBy: groupOf }));
+    layout(more, { algorithm: 'dagre' }, { groupBy: groupOf, rankBy: (id, graph) => (seen.add(graph), Number(id.at(-1)) || 0) });
+    expect([...seen]).toEqual([more]);
+    layout(more, { algorithm: 'force' }, { force: (graph) => (expect(graph.edges).toHaveLength(g.edges.length), Object.fromEntries(graph.nodes.map((x) => [x.id, { x: 0, y: 0 }]))) });
+  });
+
   it('with no node in a group, is the layout without it', () => {
     for (const algorithm of ['hierarchical', 'force'] as const) expect(layout(dag(), { algorithm }, { groupBy: () => null })).toEqual(layout(dag(), { algorithm }));
   });

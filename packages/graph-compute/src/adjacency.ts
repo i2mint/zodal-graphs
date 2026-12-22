@@ -38,7 +38,10 @@ export interface Walk {
   edges: string[];
 }
 
-/** Build a {@link GraphIndex} directly from the canonical graph. */
+/**
+ * Build a {@link GraphIndex} directly from the canonical graph. An edge with an end that is no node
+ * of the graph (a dangling edge) is left out, so no algorithm reaches, counts or returns such an id.
+ */
 export function buildIndex(graph: CanonicalGraph): GraphIndex {
   const nodes: string[] = [];
   const outgoing = new Map<string, AdjEntry[]>();
@@ -60,6 +63,7 @@ export function buildIndex(graph: CanonicalGraph): GraphIndex {
   }
 
   for (const edge of graph.edges) {
+    if (!outgoing.has(edge.source) || !outgoing.has(edge.target)) continue;
     ensure(outgoing, edge.source).push({ to: edge.target, edge: edge.id });
     ensure(incoming, edge.target).push({ to: edge.source, edge: edge.id });
     if (!graph.directed) {
@@ -234,13 +238,13 @@ export function findCycle(index: GraphIndex): Walk | null {
   return null;
 }
 
-/** Kahn's topological order, or null if the graph has a cycle. (Directed graphs.) An edge to an id that is no node does not count. */
+/** Kahn's topological order, or null if the graph has a cycle. (Directed graphs.) */
 export function topologicalOrder(index: GraphIndex): string[] | null {
   const indeg = new Map<string, number>();
   for (const n of index.nodes) indeg.set(n, 0);
   for (const n of index.nodes) {
     for (const { to } of index.outgoing.get(n) ?? []) {
-      if (indeg.has(to)) indeg.set(to, indeg.get(to)! + 1);
+      indeg.set(to, (indeg.get(to) ?? 0) + 1);
     }
   }
   const queue = index.nodes.filter((n) => (indeg.get(n) ?? 0) === 0);
@@ -250,8 +254,7 @@ export function topologicalOrder(index: GraphIndex): string[] | null {
     const u = queue[head++];
     order.push(u);
     for (const { to } of index.outgoing.get(u) ?? []) {
-      if (!indeg.has(to)) continue;
-      const d = indeg.get(to)! - 1;
+      const d = (indeg.get(to) ?? 0) - 1;
       indeg.set(to, d);
       if (d === 0) queue.push(to);
     }

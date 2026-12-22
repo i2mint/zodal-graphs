@@ -61,8 +61,7 @@ const DEFAULT_RANK_SEP = 160;
 const DEFAULT_NODE_SEP = 80;
 
 /** Apply `spec` to `graph`, returning positions keyed by node id. */
-export function layout(whole: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions = {}): Positions {
-  const graph = withoutDanglingEdges(whole);
+export function layout(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions = {}): Positions {
   switch (spec.algorithm) {
     case 'preset':
       return { ...(spec.positions ?? {}) };
@@ -93,7 +92,7 @@ export function applyLayout(
 
 // --- helpers -----------------------------------------------------------------
 
-/** `graph` with only the edges whose two ends are nodes (the same object when they all are). */
+/** `graph` with only the edges whose two ends are nodes, for what reads its edges itself (`buildIndex` leaves the others out). */
 function withoutDanglingEdges(graph: CanonicalGraph): CanonicalGraph {
   const ids = new Set(graph.nodes.map((n) => n.id));
   const edges = graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
@@ -175,7 +174,7 @@ function layered(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions):
 
 function force(graph: CanonicalGraph, opts: LayoutOptions): Positions {
   const distance = opts.nodeSep ?? DEFAULT_NODE_SEP;
-  const pos = (opts.force ?? forceDirected)(graph, { distance });
+  const pos = (opts.force ?? forceDirected)(withoutDanglingEdges(graph), { distance });
   if (opts.force) return pos; // its own business
   const boxes = graph.nodes.map((n) => ({ ...pos[n.id]!, width: distance / 2, height: distance / 2 }));
   separate(boxes);
@@ -189,8 +188,10 @@ interface Block extends CentredBox {
 }
 
 /** The compound layout: each group on its own, then the groups as boxes. `undefined` when nothing is grouped. */
-function grouped(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions): Positions | undefined {
-  if (!opts.groupBy) return undefined;
+function grouped(whole: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions): Positions | undefined {
+  const { groupBy, rankBy } = opts;
+  if (!groupBy) return undefined;
+  const graph = withoutDanglingEdges(whole);
   const rankSep = opts.rankSep ?? DEFAULT_RANK_SEP;
   const nodeSep = opts.nodeSep ?? DEFAULT_NODE_SEP;
   const groupSep = opts.groupSep ?? 2 * nodeSep;
@@ -199,7 +200,7 @@ function grouped(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions):
   const members = new Map<string, CanonicalGraph['nodes']>();
   const blockOf = new Map<string, string>();
   for (const node of graph.nodes) {
-    const name = opts.groupBy(node.id, graph);
+    const name = groupBy(node.id, whole);
     const key = name === null || name === undefined || name === '' ? `node ${node.id}` : `group ${name}`;
     push(members, key, node);
     blockOf.set(node.id, key);
@@ -209,10 +210,11 @@ function grouped(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions):
   const inside = new Map<string, CanonicalGraph['edges']>();
   for (const e of graph.edges) if (blockOf.get(e.source) === blockOf.get(e.target)) push(inside, blockOf.get(e.source)!, e);
 
+  const inGroup: LayoutOptions = { ...opts, groupBy: undefined, rankBy: rankBy && ((id) => rankBy(id, whole)) };
   const blocks = new Map<string, Block>();
   for (const [key, nodes] of members) {
     const ids = nodes.map((n) => n.id);
-    const pos = layout({ ...graph, nodes, edges: inside.get(key) ?? [] }, spec, { ...opts, groupBy: undefined });
+    const pos = layout({ ...graph, nodes, edges: inside.get(key) ?? [] }, spec, inGroup);
     const xs = ids.map((id) => pos[id]!.x);
     const ys = ids.map((id) => pos[id]!.y);
     const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
