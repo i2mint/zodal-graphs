@@ -77,6 +77,15 @@ describe('createSvgGraph: what is drawn', () => {
     }
   });
 
+  it('gives each edge of a bundle its arrowhead, also between nodes that nearly touch', () => {
+    const graph = demoGraph();
+    const positions = { a: { x: 0, y: 0 }, b: { x: 30, y: 0 } };
+    const edges = [0, 1, 2, 3].map((i) => ({ id: `p${i}`, source: 'a', target: 'b' }) as unknown as (typeof graph.edges)[number]);
+    const v = mount({ positions });
+    v.update({ ...graph, edges });
+    expect(v.element.querySelectorAll('polygon')).toHaveLength(4);
+  });
+
   it('draws compound groups behind the nodes, with their name', () => {
     const v = mount({ groupBy: (n) => (n.type === 'person' ? 'people' : null) });
     expect(v.element.querySelectorAll('.zg-groups rect')).toHaveLength(1);

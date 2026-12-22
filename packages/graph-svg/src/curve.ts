@@ -32,7 +32,9 @@ const LOOP_HALF_ANGLE = Math.PI / 7;
 const LOOP_REACH = 3.2;
 /** A node drawn smaller than this still gets a loop that can be seen. */
 const LOOP_MIN_RADIUS = 8;
-const CURVE_STEPS = 20;
+/** How far the polyline of a curve may be from the curve, in graph units, and the most steps it takes to stay that near. */
+const FLATNESS = 0.05;
+const MAX_STEPS = 400;
 const BISECTIONS = 20;
 
 /** From rim to rim. `offset` is how far the middle of the edge is from the straight line, to the left of a walk from `a` to `b` as drawn (y down). Two nodes that touch get a line between their centres. */
@@ -92,7 +94,13 @@ function split(controls: Point[], t: number): { at: Point; before: Point[] } {
 /** The edge as a polyline: its two ends when it is straight, points along the curve otherwise. */
 export function edgePoints(course: EdgeCourse): Point[] {
   const controls = controlsOf(course);
-  return course.bend.length === 0 ? controls : Array.from({ length: CURVE_STEPS + 1 }, (_, i) => split(controls, i / CURVE_STEPS).at);
+  if (course.bend.length === 0) return controls;
+  // the error of n steps is at most degree * (degree - 1) / 8 * (the sharpest turn of the control points) / n^2
+  const turn = Math.max(...course.bend.map((p, i) => Math.hypot(controls[i]!.x - 2 * p.x + controls[i + 2]!.x, controls[i]!.y - 2 * p.y + controls[i + 2]!.y)));
+  const degree = controls.length - 1;
+  const half = Math.ceil(Math.sqrt((degree * (degree - 1) * turn) / 8 / FLATNESS) / 2);
+  const steps = 2 * Math.max(1, Math.min(MAX_STEPS / 2, half || 1)); // even, so the middle of the curve is one of the points
+  return Array.from({ length: steps + 1 }, (_, i) => split(controls, i / steps).at);
 }
 
 /** How far a point is from the segment between two others. */

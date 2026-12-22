@@ -11,7 +11,7 @@ function scene(pairs: Pair[], options: SceneOptions = {}, b = { x: 200, y: 0 }):
   const graph = { directed: true, multigraph: true, graph: {}, nodes, edges } as unknown as CanonicalGraph;
   return buildScene(graph, { positions: { a: { x: 0, y: 0 }, b, c: { x: 0, y: 300 } }, ...options });
 }
-const middle = (s: Scene, i: number) => edgePoints(s.edges[i]!)[10]!;
+const middle = (s: Scene, i: number) => { const points = edgePoints(s.edges[i]!); return points[(points.length - 1) / 2]!; };
 const round = (n: number): number => Math.round(n) + 0;
 
 describe('edges between the same two nodes', () => {
@@ -34,9 +34,9 @@ describe('edges between the same two nodes', () => {
 
   it('are each found by a tap on them, and are all in the bounds', () => {
     const s = scene([['a', 'b'], ['b', 'a'], ['a', 'b'], ['a', 'c'], ['c', 'c']]);
-    s.edges.forEach((e) => {
+    s.edges.forEach((e, i) => {
       const points = edgePoints(e);
-      const p = points.length > 2 ? points[10]! : { x: (e.x1 + e.x2) / 2, y: (e.y1 + e.y2) / 2 };
+      const p = points.length > 2 ? middle(s, i) : { x: (e.x1 + e.x2) / 2, y: (e.y1 + e.y2) / 2 };
       expect(hitTest(s, p.x, p.y, 2)).toEqual({ kind: 'edge', id: e.id });
       for (const q of points) {
         expect(q.x).toBeGreaterThanOrEqual(s.bounds!.minX);
@@ -69,6 +69,16 @@ describe('edges between the same two nodes', () => {
         expect(dot).toBeGreaterThan(0);
         expect(Math.abs(middle(s, i).y)).toBeCloseTo(Math.abs(i - 2.5) * Math.min(18, d / 6), 2);
       });
+    }
+  });
+
+  it('are followed closely enough to be tapped where they are, however long the bow', () => {
+    const s = scene(Array.from({ length: 100 }, (): Pair => ['a', 'b']), {}, { x: 2000, y: 0 });
+    const e = s.edges[0]!;
+    const [via] = e.bend;
+    for (let t = 0.02; t < 0.99; t += 0.0137) {
+      const on = (from: number, by: number, to: number): number => (1 - t) ** 2 * from + 2 * t * (1 - t) * by + t ** 2 * to;
+      expect(hitTest(s, on(e.x1, via!.x, e.x2), on(e.y1, via!.y, e.y2), 0)).toEqual({ kind: 'edge', id: 'e0' });
     }
   });
 

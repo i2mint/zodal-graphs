@@ -84,7 +84,7 @@ const DEFAULTS = {
 function headLength(edge: SceneEdge): number {
   const before = edge.bend.at(-1) ?? { x: edge.x1, y: edge.y1 };
   const d = Math.hypot(edge.x2 - before.x, edge.y2 - before.y);
-  return d < 2 ? 0 : Math.min(5 + 3 * edge.width, d * (edge.bend.length === 0 ? 0.6 : 0.45)); // a short edge gets a smaller head, not none
+  return d < (edge.bend.length === 0 ? 2 : 1) ? 0 : Math.min(5 + 3 * edge.width, d * (edge.bend.length === 0 ? 0.6 : 0.45)); // a short edge gets a smaller head, not none
 }
 
 /** The triangle from where the shaft stops to the tip. */
