@@ -131,11 +131,7 @@ export function placeNodes(graph: CanonicalGraph, options: SceneOptions = {}): P
   if (!options.layout && graph.nodes.length > 0 && graph.nodes.every((n) => n.position)) {
     return Object.fromEntries(graph.nodes.map((n) => [String(n.id), options.positions?.[String(n.id)] ?? n.position!]));
   }
-  // the layout engine reads a dangling edge as a broken graph: give it only the edges whose ends exist
-  const ids = new Set(graph.nodes.map((n) => String(n.id)));
-  const whole = graph.edges.every((e) => ids.has(String(e.source)) && ids.has(String(e.target)));
-  const forLayout = whole ? graph : { ...graph, edges: graph.edges.filter((e) => ids.has(String(e.source)) && ids.has(String(e.target))) };
-  const computed = computeLayout(forLayout, options.layout ?? DEFAULT_LAYOUT, options.layoutOptions);
+  const computed = computeLayout(graph, options.layout ?? DEFAULT_LAYOUT, options.layoutOptions);
   const out: Positions = {};
   for (const node of graph.nodes) {
     const id = String(node.id);

@@ -159,3 +159,12 @@ describe('multigraph & robustness regressions', () => {
     expect(eng.topologicalOrder()).toHaveLength(N);
   });
 });
+
+describe('an edge to an id that is no node (#71)', () => {
+  it('is no cycle: the topological order holds the nodes only', () => {
+    const g = dag();
+    const edges = [...g.edges, { ...g.edges[0]!, id: 'x1' as never, target: 'ghost' as never }, { ...g.edges[0]!, id: 'x2' as never, source: 'ghost' as never }];
+    const order = createTraversalEngine({ ...g, edges }).topologicalOrder();
+    expect(order).toEqual(createTraversalEngine(g).topologicalOrder());
+  });
+});

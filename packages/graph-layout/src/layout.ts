@@ -12,6 +12,9 @@
  *  - `swimlane` → **lanes** partitioned by a categorical field (default: node `type`).
  *  - `circular` → all nodes on one ring. `force` falls back to `circular` (wrap a force lib later).
  *  - `preset` → use the spec's own `positions`.
+ *
+ * An edge with an end that is no node of the graph (a filtered or partly loaded graph has them)
+ * takes no part in a layout: only nodes get positions.
  */
 
 import type { CanonicalGraph, GraphLayout } from '@zodal/graph-core';
@@ -43,7 +46,8 @@ const DEFAULT_RANK_SEP = 160;
 const DEFAULT_NODE_SEP = 80;
 
 /** Apply `spec` to `graph`, returning positions keyed by node id. */
-export function layout(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions = {}): Positions {
+export function layout(whole: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions = {}): Positions {
+  const graph = withoutDanglingEdges(whole);
   switch (spec.algorithm) {
     case 'preset':
       return { ...(spec.positions ?? {}) };
@@ -72,6 +76,13 @@ export function applyLayout(
 }
 
 // --- helpers -----------------------------------------------------------------
+
+/** `graph` with only the edges whose two ends are nodes (the same object when they all are). */
+function withoutDanglingEdges(graph: CanonicalGraph): CanonicalGraph {
+  const ids = new Set(graph.nodes.map((n) => n.id));
+  const edges = graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+  return edges.length === graph.edges.length ? graph : { ...graph, edges };
+}
 
 function push<K>(m: Map<K, string[]>, k: K, v: string): void {
   const list = m.get(k);

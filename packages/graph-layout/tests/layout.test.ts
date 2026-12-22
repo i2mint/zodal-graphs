@@ -48,6 +48,16 @@ describe('layered (hierarchical) layout', () => {
   });
 });
 
+describe('an edge to an id that is no node (#71)', () => {
+  const dangling = (...edges: ReturnType<typeof e>[]): CanonicalGraph => ({ ...dag(), edges: [...dag().edges, ...edges] });
+
+  it.each(['hierarchical', 'radial', 'swimlane', 'circular', 'force'] as const)('changes nothing in a %s layout', (algorithm) => {
+    const spec = { algorithm, params: { focus: ['a'] } };
+    const out = layout(dangling(e('x1', 'a', 'ghost'), e('x2', 'ghost', 'e'), e('x3', 'gone', 'ghost')), spec);
+    expect(out).toEqual(layout(dag(), spec)); // no flattened ranks, no shortcut through the missing node, no position for it
+  });
+});
+
 describe('radial (ego) layout', () => {
   it('places the focus at the centre and rings by hop distance', () => {
     const p = layout(dag(), { algorithm: 'radial', params: { focus: ['a'] } }, { rankSep: 100 });
