@@ -220,7 +220,7 @@ describe('force layout', () => {
     expect(spread(random(700, 2000), { groupBy: bigGroup })).toBeLessThan(5);
     const heap = (g: CanonicalGraph) => Object.fromEntries(g.nodes.map((x) => [x.id, { x: 0, y: 0 }]));
     expect(spread(random(300, 300), { groupBy: (id: string) => `g${id}`, force: heap })).toBeLessThan(8);
-  }, 30_000); // lays out graphs of a thousand nodes: seconds on a loaded runner
+  });
 
   it('a few blocks nearly on a line do not fly apart', () => {
     const count = (k: number, ...edges: [number, number][]): CanonicalGraph => ({ ...dag(), nodes: Array.from({ length: k }, (_, i) => n(`n${i}`)), edges: edges.map(([a, b], i) => e(`e${i}`, `n${a}`, `n${b}`)) });
