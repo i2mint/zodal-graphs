@@ -1,5 +1,6 @@
 import type { CanonicalGraph } from '@zodal/graph-core';
 import { describe, expect, it } from 'vitest';
+import { distanceToCourse } from '../src/curve.js';
 import { buildScene, edgePoints, hitTest, type Scene, type SceneOptions } from '../src/headless.js';
 
 type Pair = [source: string, target: string];
@@ -106,5 +107,13 @@ describe('an edge from a node to itself', () => {
     expect(reach(0)).toBeGreaterThan(14 + 10);
     expect(reach(1)).toBeCloseTo(reach(0) + 18);
     for (const e of s.edges) for (const [x, y] of [[e.x1, e.y1], [e.x2, e.y2]] as const) expect(Math.hypot(x, y)).toBeCloseTo(14);
+  });
+});
+
+describe('the quick rejection before a curve is followed', () => {
+  it('never turns away a point on the curve', () => {
+    const s = scene([['a', 'b'], ['b', 'a'], ['a', 'b'], ['b', 'a'], ['c', 'c']]);
+    for (const e of s.edges) for (const p of edgePoints(e)) expect(hitTest(s, p.x, p.y, 0.1)?.kind).toBeDefined();
+    for (const e of s.edges) for (const p of edgePoints(e)) expect(distanceToCourse(e, p.x, p.y, 0.1)).toBeLessThan(0.1);
   });
 });

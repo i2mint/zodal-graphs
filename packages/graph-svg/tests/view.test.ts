@@ -86,6 +86,20 @@ describe('createSvgGraph: what is drawn', () => {
     expect(v.element.querySelectorAll('polygon')).toHaveLength(4);
   });
 
+  it('keeps an arrowhead of a visible size between nodes less than 2 units apart', () => {
+    const graph = demoGraph();
+    const edges = [0, 1, 2].map((i) => ({ id: `p${i}`, source: 'a', target: 'b' }) as unknown as (typeof graph.edges)[number]);
+    const v = mount({ positions: { a: { x: 0, y: 0 }, b: { x: 29, y: 0 } } }); // radii 14 and 14: a gap of 1
+    v.update({ ...graph, edges });
+    const heads = [...v.element.querySelectorAll('polygon')].map((h) => h.getAttribute('points')!.split(' ').map((p) => p.split(',').map(Number) as [number, number]));
+    expect(heads).toHaveLength(3);
+    for (const [tip, left, right] of heads) {
+      const base = [(left![0] + right![0]) / 2, (left![1] + right![1]) / 2] as const;
+      expect(Math.hypot(tip![0] - base[0], tip![1] - base[1])).toBeGreaterThan(3.9);
+      expect(tip![0]).toBeGreaterThan(base[0]); // it points at `b`, on the right
+    }
+  });
+
   it('draws compound groups behind the nodes, with their name', () => {
     const v = mount({ groupBy: (n) => (n.type === 'person' ? 'people' : null) });
     expect(v.element.querySelectorAll('.zg-groups rect')).toHaveLength(1);

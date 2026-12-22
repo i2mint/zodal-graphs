@@ -80,11 +80,19 @@ const DEFAULTS = {
   labelMinZoom: 0.5,
 } as const;
 
-/** How long the arrowhead of an edge is; 0 when the edge has no length to point along. */
-function headLength(edge: SceneEdge): number {
-  const before = edge.bend.at(-1) ?? { x: edge.x1, y: edge.y1 };
+/** No arrowhead is drawn shorter than this, however near its two nodes are. */
+const MIN_HEAD = 4;
+
+/** The arrowhead of an edge: how far back from the tip the shaft stops, and the base of the triangle where that is not the same place; null when the edge has no direction to point along. */
+function arrowhead(edge: SceneEdge): { cut: number; base?: Point } | null {
+  // the curve's own direction at its end: from the last control point (or the start) that is not on the tip
+  const before = [{ x: edge.x1, y: edge.y1 }, ...edge.bend].reverse().find((p) => Math.hypot(edge.x2 - p.x, edge.y2 - p.y) > 1e-6);
+  if (!before) return null;
   const d = Math.hypot(edge.x2 - before.x, edge.y2 - before.y);
-  return d < (edge.bend.length === 0 ? 2 : 1) ? 0 : Math.min(5 + 3 * edge.width, d * (edge.bend.length === 0 ? 0.6 : 0.45)); // a short edge gets a smaller head, not none
+  const length = Math.min(5 + 3 * edge.width, d * (edge.bend.length === 0 ? 0.6 : 0.45)); // a short edge gets a smaller head, not none
+  if (length >= MIN_HEAD) return { cut: length };
+  // nodes that almost touch: a head of the least size along that direction, longer than what the shaft gives up
+  return { cut: length, base: { x: edge.x2 - ((edge.x2 - before.x) / d) * MIN_HEAD, y: edge.y2 - ((edge.y2 - before.y) / d) * MIN_HEAD } };
 }
 
 /** The triangle from where the shaft stops to the tip. */
@@ -146,15 +154,15 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     }
     for (const e of scene.edges) {
       // the arrowhead is a polygon in the edge's colour, not a marker: no id to collide across graphs, no `context-stroke` to support
-      const head = e.directed ? headLength(e) : 0;
-      const shaft = head ? stopShort(e, head) : e; // it stops where the head begins, so it does not poke through the tip
+      const head = e.directed ? arrowhead(e) : null;
+      const shaft = head ? stopShort(e, head.cut) : e; // it stops where the head begins, so it does not poke through the tip
       const stroke = { stroke: e.stroke, 'stroke-width': e.width, opacity: e.opacity, 'data-edge': e.id };
       const line = shaft.bend.length === 0
         ? el('line', { x1: shaft.x1, y1: shaft.y1, x2: shaft.x2, y2: shaft.y2, ...stroke })
         : el('path', { d: `M${shaft.x1} ${shaft.y1} ${shaft.bend.length === 1 ? 'Q' : 'C'}${[...shaft.bend, { x: shaft.x2, y: shaft.y2 }].map((p) => `${p.x} ${p.y}`).join(' ')}`, fill: 'none', ...stroke });
       if (e.dashed) line.setAttribute('stroke-dasharray', '5 4');
       gEdges.appendChild(line);
-      if (head) gEdges.appendChild(el('polygon', { points: headPoints({ x: shaft.x2, y: shaft.y2 }, { x: e.x2, y: e.y2 }), fill: e.stroke, opacity: e.opacity, 'pointer-events': 'none' }));
+      if (head) gEdges.appendChild(el('polygon', { points: headPoints(head.base ?? { x: shaft.x2, y: shaft.y2 }, { x: e.x2, y: e.y2 }), fill: e.stroke, opacity: e.opacity, 'pointer-events': 'none' }));
     }
     for (const n of scene.nodes) {
       gNodes.appendChild(el('circle', { cx: n.x, cy: n.y, r: n.r, fill: n.fill, stroke: n.stroke, 'stroke-width': n.selected ? 3 : 1.5, opacity: n.opacity, 'data-node': n.id }));
