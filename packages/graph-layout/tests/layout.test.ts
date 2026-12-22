@@ -69,6 +69,12 @@ describe('a cycle', () => {
     expect([p['p'].y, p['q'].y, p['r'].y]).toEqual([0, 10, 20]);
   });
 
+  it('repeated edge ids do not count as one edge', () => {
+    const g: CanonicalGraph = { ...dag(), nodes: [n('p'), n('q'), n('r')], edges: [e('same', 'p', 'q'), e('same', 'q', 'r'), e('same', 'r', 'p')] };
+    const p = layout(g, { algorithm: 'dagre' }, { rankSep: 10 });
+    expect([p['p'].y, p['q'].y, p['r'].y]).toEqual([0, 10, 20]);
+  });
+
   it('leaves what is outside it in order, whatever was declared first', () => {
     const ranks = (nodes: string, ...edges: string[]) => {
       const g: CanonicalGraph = { ...dag(), nodes: [...nodes].map((id) => n(id)), edges: edges.map((x, i) => e(`e${i}`, x[0], x[1])) };
@@ -213,6 +219,25 @@ describe('force layout', () => {
     expect(spread(random(700, 2000), { groupBy: bigGroup })).toBeLessThan(5);
     const heap = (g: CanonicalGraph) => Object.fromEntries(g.nodes.map((x) => [x.id, { x: 0, y: 0 }]));
     expect(spread(random(300, 300), { groupBy: (id: string) => `g${id}`, force: heap })).toBeLessThan(8);
+  });
+
+  it('a few blocks nearly on a line do not fly apart', () => {
+    const count = (k: number, ...edges: [number, number][]): CanonicalGraph => ({ ...dag(), nodes: Array.from({ length: k }, (_, i) => n(`n${i}`)), edges: edges.map(([a, b], i) => e(`e${i}`, `n${a}`, `n${b}`)) });
+    const width = (g: CanonicalGraph, options: object) => {
+      const at = Object.values(layout(g, { algorithm: 'force' }, { nodeSep: 80, ...options }));
+      return Math.max(...(['x', 'y'] as const).map((k) => Math.max(...at.map((q) => q[k])) - Math.min(...at.map((q) => q[k]))));
+    };
+    expect(width(count(7, [0, 6]), { groupBy: (id: string) => (id === 'n6' ? null : 'g') })).toBeLessThan(600);
+    const onALine = (g: CanonicalGraph, { distance }: { distance: number }) => Object.fromEntries(g.nodes.map((x, i) => [x.id, { x: i * distance, y: 0 }]));
+    for (const k of [2, 3, 5]) {
+      expect(width(count(4 * k), { groupBy: (id: string) => `g${Number(id.slice(1)) % k}`, force: onALine })).toBeLessThan(400 * k); // each takes 400 with its room
+    }
+  });
+
+  it('with no distance asked for, gives numbers all the same', () => {
+    for (const groupBy of [undefined, () => 'all']) {
+      for (const at of Object.values(layout(dag(), { algorithm: 'force' }, { nodeSep: 0, groupBy }))) expect([at.x, at.y].every(Number.isFinite)).toBe(true);
+    }
   });
 
   it('names the node an engine forgot', () => {

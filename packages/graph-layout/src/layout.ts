@@ -22,7 +22,7 @@
  */
 
 import type { CanonicalGraph, GraphLayout } from '@zodal/graph-core';
-import { buildIndex, neighborhood, type GraphIndex } from '@zodal/graph-compute';
+import { buildIndex, neighborhood, type AdjEntry, type GraphIndex } from '@zodal/graph-compute';
 import { extent, forceDirected, separate, type CentredBox, type ForceEngine } from './force.js';
 
 export interface Position {
@@ -127,7 +127,7 @@ function depthRank(index: GraphIndex): Map<string, number> {
   // Nodes finish after everything below them, so the reverse order is a topological one.
   const finished: string[] = [];
   const state = new Map<string, 'on the path' | 'finished'>();
-  const closing = new Set<string>();
+  const closing = new Set<AdjEntry>(); // the steps themselves: edge ids may be missing or repeated
   for (const root of index.nodes) {
     if (state.has(root)) continue;
     state.set(root, 'on the path');
@@ -143,14 +143,14 @@ function depthRank(index: GraphIndex): Map<string, number> {
         state.set(step.to, 'on the path');
         path.push({ node: step.to, next: 0 });
       } else if (state.get(step.to) === 'on the path') {
-        closing.add(step.edge);
+        closing.add(step);
       }
     }
   }
   for (const n of index.nodes) rank.set(n, 0);
   for (const u of finished.reverse()) {
-    for (const { to, edge } of index.outgoing.get(u)!) {
-      if (!closing.has(edge)) rank.set(to, Math.max(rank.get(to)!, rank.get(u)! + 1));
+    for (const step of index.outgoing.get(u)!) {
+      if (!closing.has(step)) rank.set(step.to, Math.max(rank.get(step.to)!, rank.get(u)! + 1));
     }
   }
   return rank;

@@ -15,8 +15,8 @@ import type { Position, Positions } from './layout.js';
 export type ForceEngine = (graph: CanonicalGraph, options: { distance: number }) => Positions;
 
 const MAX_STEPS = 300;
-const MIN_STEPS = 50;
-/** Pairs looked at in all, about: what bounds the time (a few tenths of a second). */
+const MIN_STEPS = 20;
+/** Pairs looked at in all, about: a few tenths of a second. From about 2,200 nodes on, `MIN_STEPS` asks for more. */
 const PAIR_BUDGET = 50_000_000;
 /** The pull to the centre, against the repulsion of one node at the rest length. */
 const GRAVITY = 1;
@@ -24,6 +24,7 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 export const forceDirected: ForceEngine = (graph, { distance: k }) => {
   const n = graph.nodes.length;
+  if (!(k > 0)) return Object.fromEntries(graph.nodes.map((node) => [node.id, { x: 0, y: 0 }])); // no room asked for
   const at = new Map(graph.nodes.map((node, i) => [node.id, i]));
   const ends = graph.edges
     .map((e) => [at.get(e.source), at.get(e.target)])
@@ -92,7 +93,7 @@ const ROUNDING = 1e-6;
  * Move boxes apart (in place) until none overlaps another. Each overlapping pair is pushed along the
  * shorter way out; whenever that does not settle, everything is spread out from the origin a little
  * and pushed again, so the result is hardly larger than the boxes need. Boxes in a crowd are spread
- * out first, by the area they are short of.
+ * out first, by the area they are short of, and never by more than clears every overlap at once.
  */
 export function separate(boxes: CentredBox[]): void {
   const spread = (factor: number): void => {
@@ -101,8 +102,8 @@ export function separate(boxes: CentredBox[]): void {
       box.y *= factor;
     }
   };
-  /** Push every overlapping pair apart once, or only look; how many there were. */
-  const push = (look = false): number => {
+  /** Push every overlapping pair apart once, or hand each to `seen` instead (`true` ends the search); how many there were. */
+  const push = (seen?: (byX: number, byY: number, dx: number, dy: number) => boolean): number => {
     let pairs = 0;
     // Left to right by left side: the first box that starts beyond a box's right side ends its search.
     const row = boxes.map((box) => ({ box, left: box.x - box.width / 2 })).sort((a, b) => a.left - b.left);
@@ -117,7 +118,10 @@ export function separate(boxes: CentredBox[]): void {
         const byY = (a.height + b.height) / 2 - Math.abs(dy);
         if (byX <= ROUNDING * (a.width + b.width) || byY <= ROUNDING * (a.height + b.height)) continue;
         pairs++;
-        if (look) return pairs;
+        if (seen) {
+          if (seen(byX, byY, Math.abs(dx), Math.abs(dy))) return pairs;
+          continue;
+        }
         // The smaller box gives way more: a big group does not move for a single node.
         const share = (b.width * b.height) / (a.width * a.height + b.width * b.height);
         const axis = byX <= byY ? 'x' : 'y';
@@ -128,7 +132,7 @@ export function separate(boxes: CentredBox[]): void {
     }
     return pairs;
   };
-  if (push(true) === 0) return;
+  if (push(() => true) === 0) return;
   // Boxes in one place would only be pushed into a line: a hair apart on a spiral, they fill a disc.
   boxes.forEach((box, i) => {
     box.x += NUDGE * box.width * Math.sqrt(i) * Math.cos(i * GOLDEN_ANGLE);
@@ -136,13 +140,27 @@ export function separate(boxes: CentredBox[]): void {
   });
   const xs = extent(boxes.map((b) => b.x));
   const ys = extent(boxes.map((b) => b.y));
-  const room = (xs.max - xs.min) * (ys.max - ys.min);
-  const needed = boxes.reduce((sum, b) => sum + b.width * b.height, 0) / FILL;
-  if (room > 0 && room < needed) spread(Math.sqrt(needed / room));
+  const sum = (of: (box: CentredBox) => number): number => boxes.reduce((total, box) => total + of(box), 0);
+  const crowded = spreadFor(sum((b) => b.width * b.height) / FILL, xs.max - xs.min, ys.max - ys.min, sum((b) => b.width) / boxes.length, sum((b) => b.height) / boxes.length);
+  if (crowded > 1) {
+    let clearing = 1; // the least spread that leaves no overlap; not needed beyond `crowded`
+    push((byX, byY, dx, dy) => {
+      clearing = Math.max(clearing, Math.min((dx + byX) / dx, (dy + byY) / dy));
+      return clearing >= crowded;
+    });
+    spread(Math.min(clearing, crowded));
+  }
   for (let round = 0; round < MAX_SPREADS; round++) {
     for (let pass = 0; pass < PUSH_PASSES; pass++) if (push() === 0) return;
     spread(SPREAD);
   }
+}
+
+/** The factor by which centres spanning `x` by `y` must spread for boxes of `width` by `height` around them to cover `area`. */
+function spreadFor(area: number, x: number, y: number, width: number, height: number): number {
+  const [a, b, c] = [x * y, x * height + y * width, width * height - area]; // (x f + width)(y f + height) = area
+  if (c >= 0 || b <= 0) return 1;
+  return (-2 * c) / (b + Math.sqrt(b * b - 4 * a * c));
 }
 
 /** The least and the greatest of some numbers (a spread into `Math.min` overflows the stack on a large graph). */
