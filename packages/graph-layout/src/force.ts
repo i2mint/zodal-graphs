@@ -84,6 +84,8 @@ const SPREAD = 1.08;
 const MAX_SPREADS = 100;
 /** A box with more than this times the area of all the others together is stepped around, not spread from. */
 const DOMINANT = 1;
+/** The most boxes beside such a one for stepping around it. */
+const FEW = 12;
 /** The part of the area the boxes may fill when pushing starts: fuller than this, pushing gets nowhere. */
 const FILL = 0.5;
 /** How far apart, in parts of a box's side, boxes in one place start. */
@@ -143,10 +145,11 @@ export function separate(boxes: CentredBox[]): void {
   });
   const sum = (of: (box: CentredBox) => number): number => boxes.reduce((total, box) => total + of(box), 0);
   const area = (b: CentredBox): number => b.width * b.height;
-  // One box bigger than all the others together: what sits near its centre is moved out to its rim. Spreading
-  // everything until it is out would move apart, as far, the small boxes that are nearly in one place.
+  // A few boxes and one bigger than all the others together: what sits near its centre is moved out to its rim.
+  // Spreading everything until it is out would move apart, as far, the small boxes that are nearly in one place.
+  // Many small boxes do not fit round a rim: they are spread like any crowd.
   const big = boxes.reduce((most, b) => (area(b) > area(most) ? b : most));
-  const dominated = area(big) > DOMINANT * (sum(area) - area(big));
+  const dominated = boxes.length - 1 <= FEW && area(big) > DOMINANT * (sum(area) - area(big));
   if (dominated) for (const b of boxes) if (b !== big) toRim(b, big);
   const xs = extent(boxes.map((b) => b.x));
   const ys = extent(boxes.map((b) => b.y));

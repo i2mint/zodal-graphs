@@ -303,6 +303,15 @@ describe('separate, the contrived cases (#75)', () => {
     const boxes = [{ x: 0, y: 0, width: 100, height: 0 }, { x: 0, y: 0, width: 0, height: 100 }, { x: 1, y: 1, width: 100, height: 0 }, { x: 1, y: 1, width: 0, height: 100 }];
     separate(boxes);
     expect(boxes.every((b) => Number.isFinite(b.x) && Number.isFinite(b.y))).toBe(true);
+    expect(clear(boxes)).toBe(true);
+  });
+
+  it('keeps a hub with many small boxes about as tight as they need', () => {
+    const small = Array.from({ length: 200 }, (_, i) => ({ x: 4000 * Math.cos(i), y: 4000 * Math.sin(i), width: 80, height: 80 }));
+    const boxes = [{ x: 0, y: 0, width: 4000, height: 4000 }, ...small];
+    separate(boxes);
+    expect(clear(boxes)).toBe(true);
+    expect(Math.max(span(boxes, 'x', 'width'), span(boxes, 'y', 'height'))).toBeLessThan(9000);
   });
 
   it('moves small boxes out of a very big one without spreading them far', () => {
