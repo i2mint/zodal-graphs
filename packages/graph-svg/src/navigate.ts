@@ -43,15 +43,20 @@ export interface NodeLinks {
   with: string[];
 }
 
-export function linksOf(scene: Scene, id: string): NodeLinks {
+/** `linksOf` for every node at once: one pass over the edges, for a whole graph to be named. */
+export function allLinks(scene: Scene): Map<string, NodeLinks> {
   const names = new Map(scene.nodes.map((n) => [n.id, n.label || n.id]));
-  const found = { to: new Set<string>(), from: new Set<string>(), with: new Set<string>() };
+  const found = new Map(scene.nodes.map((n) => [n.id, { to: new Set<string>(), from: new Set<string>(), with: new Set<string>() }]));
   for (const edge of scene.edges) {
-    if (edge.source === id) (edge.directed ? found.to : found.with).add(edge.target);
-    if (edge.target === id) (edge.directed ? found.from : found.with).add(edge.source);
+    found.get(edge.source)?.[edge.directed ? 'to' : 'with'].add(edge.target);
+    found.get(edge.target)?.[edge.directed ? 'from' : 'with'].add(edge.source);
   }
   const named = (ids: Set<string>): string[] => [...ids].map((other) => names.get(other) ?? other);
-  return { to: named(found.to), from: named(found.from), with: named(found.with) };
+  return new Map([...found].map(([id, links]) => [id, { to: named(links.to), from: named(links.from), with: named(links.with) }]));
+}
+
+export function linksOf(scene: Scene, id: string): NodeLinks {
+  return allLinks(scene).get(id) ?? { to: [], from: [], with: [] };
 }
 
 /** The default description of a node: "Ada. To Bo, Drum. From Cairo." */

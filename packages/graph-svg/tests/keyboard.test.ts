@@ -116,6 +116,105 @@ describe('the keyboard', () => {
     expect(focused()).not.toBeNull();
   });
 
+  it('reaches every node with PageDown and PageUp, also ones no arrow leads to', () => {
+    // b and d sit on one spot: an arrow can lead to only one of them
+    mount({ layout: { algorithm: 'preset', positions: { a: { x: 0, y: 0 }, b: { x: 50, y: 0 }, d: { x: 50, y: 0 }, c: { x: 100, y: 0 } } } });
+    node('a').focus();
+    const seen = [focused()];
+    for (let i = 0; i < 3; i++) {
+      press('PageDown');
+      seen.push(focused());
+    }
+    expect([...seen].sort()).toEqual(['a', 'b', 'c', 'd']);
+    press('PageDown');
+    expect(focused()).toBe(seen[3]); // the last one
+    press('PageUp');
+    expect(focused()).toBe(seen[2]);
+  });
+
+  it('takes the keys it uses, and leaves the others to the page', () => {
+    mount();
+    node('a').focus();
+    expect(['ArrowRight', 'ArrowUp', 'Home', 'End', 'PageDown', ' ', 'Enter', '+', '-', '0'].filter((key) => !press(key).defaultPrevented)).toEqual([]);
+    expect(['Tab', 'a', 'F5'].filter((key) => press(key).defaultPrevented)).toEqual([]);
+    expect([{ metaKey: true }, { altKey: true }].filter((init) => press('ArrowLeft', init).defaultPrevented)).toEqual([]);
+    const taken = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    taken.preventDefault();
+    const onTap = vi.fn();
+    view!.update(undefined, { onTap });
+    document.activeElement!.dispatchEvent(taken);
+    press('Enter', { repeat: true });
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('never takes the focus from the page', () => {
+    const input = document.body.appendChild(document.createElement('input'));
+    input.focus();
+    const v = mount();
+    v.update(demoGraph());
+    v.setSelection({ nodes: ['b'] });
+    expect(document.activeElement).toBe(input);
+    input.remove();
+  });
+
+  it('keeps the view where it was through a redraw', () => {
+    const v = mount();
+    node('a').focus();
+    v.setTransform({ k: 1, x: -3000, y: -3000 });
+    v.update(undefined, { edgeGap: 30 });
+    expect(focused()).toBe('a');
+    expect(v.getTransform()).toEqual({ k: 1, x: -3000, y: -3000 });
+  });
+
+  it('rings the focused node, big enough to see at any zoom, and takes the ring away', () => {
+    const v = mount();
+    const rings = () => [...v.element.querySelectorAll('.zg-focus circle')];
+    node('a').focus();
+    expect(rings()).toHaveLength(1);
+    v.setTransform({ k: 0.05, x: 0, y: 0 });
+    expect(Number(rings()[0]!.getAttribute('r')) * 0.05).toBeGreaterThanOrEqual(8);
+    (node('a') as unknown as HTMLElement).blur();
+    expect(rings()).toHaveLength(0);
+  });
+
+  it('answers a click with no pointer behind it, once', () => {
+    const onTap = vi.fn();
+    mount({ onTap });
+    node('b').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    expect(onTap).toHaveBeenCalledTimes(1);
+    node('b').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the focus while the graph is empty', () => {
+    const v = mount();
+    node('c').focus();
+    v.update({ ...demoGraph(), nodes: [], edges: [] });
+    expect(document.activeElement).toBe(v.element);
+    v.update(demoGraph());
+    expect(focused()).not.toBeNull();
+  });
+
+  it('works inside a shadow root', () => {
+    const shadowHost = document.body.appendChild(document.createElement('div'));
+    const root = shadowHost.attachShadow({ mode: 'open' });
+    const inside = root.appendChild(document.createElement('div'));
+    const v = createSvgGraph(inside, demoGraph(), { layout });
+    const at = (id: string) => v.element.querySelector<SVGElement>(`circle[data-node="${id}"]`)!;
+    at('a').focus();
+    root.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    expect(root.activeElement).toBe(at('b'));
+    v.destroy();
+    shadowHost.remove();
+  });
+
+  it('takes the caller’s words for the graph and its nodes', () => {
+    mount({ ariaLabel: 'Who knows whom', describe: (n) => `node ${n.id}` });
+    expect(view!.element.getAttribute('aria-label')).toBe('Who knows whom');
+    expect(node('a').getAttribute('aria-label')).toBe('node a');
+    expect(view!.element.querySelector('.zg-labels')!.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('is a plain picture with keyboard off', () => {
     mount({ keyboard: false });
     expect(view!.element.getAttribute('role')).toBe('img');
