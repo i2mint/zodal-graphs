@@ -37,7 +37,7 @@ The file is `dist/zodal-graph-svg.iife.js` (about 14 kB, minified, the layouts i
 | Labels | Text under each node, hidden below `labelMinZoom` to declutter |
 | Compound groups | `groupBy` draws a labelled box around each group's nodes |
 | Style | A colour per node `type`; override per node and edge with `nodeStyle` / `edgeStyle`; selection and dashed edges built in |
-| Layouts | Those of `@zodal/graph-layout`: layered, radial, swimlane, circular, preset. There is no force layout yet (it falls back to circular) |
+| Layouts | Those of `@zodal/graph-layout`: layered, force, radial, swimlane, circular, preset. With `groupBy`, the layered and force layouts keep each group's nodes together |
 | Scale | One DOM element per node and edge: interaction stays quick to about 800 nodes (`svgCapabilities`), but readability is the limit sooner (a fitted 600-node graph has nodes under a pixel wide: group, filter or zoom). For more, use `@zodal/graph-sigma` |
 | Positions | `positions` from the caller win, then the layout; with no `layout` option and a `position` on every node, those hints are used |
 | Not yet | Parallel edges (drawn on top of each other), self-loops (invisible), ports, editing, overlay styling from `@zodal/graph-compute` (use `nodeStyle`), a registry entry for `@zodal/graph-ui` |

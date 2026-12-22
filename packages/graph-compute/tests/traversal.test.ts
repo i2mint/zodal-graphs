@@ -6,7 +6,9 @@
 import { describe, it, expect } from 'vitest';
 import type { CanonicalGraph } from '@zodal/graph-core';
 import { resolveGraphCapabilities, nodeId, edgeId } from '@zodal/graph-core';
+import { buildIndex, connectedComponents, neighborhood, reach, shortestPath } from '../src/adjacency.js';
 import { createTraversalEngine, computeOverlays } from '../src/index.js';
+import { pagerank } from '../src/metrics.js';
 import { dag, cyclic, parallelUndirected } from './fixtures.js';
 
 const rolesWith = (nodes: Record<string, string>, role: string): string[] =>
@@ -166,5 +168,17 @@ describe('an edge to an id that is no node (#71)', () => {
     const edges = [...g.edges, { ...g.edges[0]!, id: 'x1' as never, target: 'ghost' as never }, { ...g.edges[0]!, id: 'x2' as never, source: 'ghost' as never }];
     const order = createTraversalEngine({ ...g, edges }).topologicalOrder();
     expect(order).toEqual(createTraversalEngine(g).topologicalOrder());
+  });
+
+  it('is never reached, returned or passed through', () => {
+    const base = dag();
+    const [a, b] = [base.nodes[0]!, base.nodes[1]!];
+    const edge = (id: string, source: string, target: string) => ({ ...base.edges[0]!, id: id as never, source: source as never, target: target as never });
+    const index = buildIndex({ ...base, nodes: [a, b], edges: [edge('1', a.id, 'ghost'), edge('2', 'ghost', b.id)] });
+    expect(connectedComponents(index)).toEqual([[a.id], [b.id]]);
+    expect([...reach(index, [a.id], 'forward')]).toEqual([]);
+    expect([...neighborhood(index, [a.id], { radius: 3 }).keys()]).toEqual([a.id]);
+    expect(shortestPath(index, a.id, b.id)).toBeNull();
+    expect([...pagerank(index).values()].reduce((sum, x) => sum + x, 0)).toBeCloseTo(1);
   });
 });

@@ -55,6 +55,16 @@ describe('buildScene', () => {
     }
   });
 
+  it('lays a group out together, so its box holds no other node', () => {
+    const groupBy = (n: { id: unknown }) => (n.id === 'a' || n.id === 'c' ? 'far apart' : null);
+    for (const layout of [undefined, { algorithm: 'force' }] as const) {
+      const { groups, nodes } = buildScene(demoGraph(), { groupBy, layout });
+      const { box } = groups[0]!;
+      const covered = nodes.filter((n) => n.x + n.r > box.minX && n.x - n.r < box.maxX && n.y + n.r > box.minY && n.y - n.r < box.maxY);
+      expect(covered.map((n) => n.id)).toEqual(['a', 'c']);
+    }
+  });
+
   it('an empty graph has no bounds, and a label falls back to the id', () => {
     expect(buildScene({ ...demoGraph(), nodes: [], edges: [] }).bounds).toBeNull();
     expect(defaultLabel({ id: 'x', kind: 'entity' } as never)).toBe('x');
