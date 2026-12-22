@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import type { CanonicalGraph } from '@zodal/graph-core';
 import { nodeId, edgeId } from '@zodal/graph-core';
 import { layout, applyLayout } from '../src/index.js';
+import { separate, type CentredBox } from '../src/force.js';
 
 // a→b→d→e, a→c→d  (diamond DAG) + isolated x
 const n = (id: string, type?: string) => ({ id: nodeId(id), kind: 'entity' as const, type });
@@ -291,5 +292,32 @@ describe('circular / preset / applyLayout', () => {
     const spec = applyLayout(dag(), { algorithm: 'hierarchical', direction: 'TB' });
     expect(spec.algorithm).toBe('hierarchical');
     expect(Object.keys(spec.positions ?? {})).toContain('a');
+  });
+});
+
+describe('separate, the contrived cases (#75)', () => {
+  const clear = (boxes: CentredBox[]): boolean => boxes.every((a, i) => boxes.slice(i + 1).every((b) => Math.abs(a.x - b.x) >= (a.width + b.width) / 2 - 1e-2 || Math.abs(a.y - b.y) >= (a.height + b.height) / 2 - 1e-2));
+  const span = (boxes: CentredBox[], axis: 'x' | 'y', side: 'width' | 'height'): number => Math.max(...boxes.map((b) => b[axis] + b[side] / 2)) - Math.min(...boxes.map((b) => b[axis] - b[side] / 2));
+
+  it('leaves two crossing boxes with no area somewhere', () => {
+    const boxes = [{ x: 0, y: 0, width: 100, height: 0 }, { x: 0, y: 0, width: 0, height: 100 }, { x: 1, y: 1, width: 100, height: 0 }, { x: 1, y: 1, width: 0, height: 100 }];
+    separate(boxes);
+    expect(boxes.every((b) => Number.isFinite(b.x) && Number.isFinite(b.y))).toBe(true);
+    expect(clear(boxes)).toBe(true);
+  });
+
+  it('keeps a hub with many small boxes about as tight as they need', () => {
+    const small = Array.from({ length: 200 }, (_, i) => ({ x: 1500 * Math.cos(i), y: 1500 * Math.sin(i), width: 80, height: 80 }));
+    const boxes = [{ x: 0, y: 0, width: 4000, height: 4000 }, ...small];
+    separate(boxes);
+    expect(clear(boxes)).toBe(true);
+    expect(Math.max(span(boxes, 'x', 'width'), span(boxes, 'y', 'height'))).toBeLessThan(7000);
+  });
+
+  it('moves small boxes out of a very big one without spreading them far', () => {
+    const boxes = [{ x: 0, y: 0, width: 5000, height: 5000 }, ...[[0.072, 0.452], [0.028, 0.449], [-0.042, -0.047]].map(([x, y]) => ({ x: x!, y: y!, width: 80, height: 80 }))];
+    separate(boxes);
+    expect(clear(boxes)).toBe(true);
+    expect(Math.max(span(boxes, 'x', 'width'), span(boxes, 'y', 'height'))).toBeLessThan(5000 + 3 * 80);
   });
 });
