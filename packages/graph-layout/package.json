@@ -1,8 +1,8 @@
 {
   "name": "@zodal/graph-layout",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
-  "description": "Renderer-agnostic layout engine for zodal-graphs: applies a GraphLayout hint to a canonical graph and returns node positions (layered-by-rank, radial/ego, swimlane, circular)",
+  "description": "Renderer-agnostic layout engine for zodal-graphs: applies a GraphLayout hint to a canonical graph and returns node positions (layered-by-rank, force, radial/ego, swimlane, circular, preset; layered and force can keep groups together)",
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.cjs",
