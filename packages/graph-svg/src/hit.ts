@@ -18,7 +18,8 @@ export function hitTest(scene: Scene, gx: number, gy: number, slop = 0): Hit {
   if (near) return { kind: 'node', id: near.id };
   let best: { id: string; d: number } | null = null;
   for (const e of scene.edges) {
-    const d = distanceToCourse(e, gx, gy, e.width / 2 + slop);
+    // only an edge nearer than the nearest so far matters, which is what lets most curves go unfollowed
+    const d = distanceToCourse(e, gx, gy, best ? Math.min(best.d, e.width / 2 + slop) : e.width / 2 + slop);
     if (d < Infinity && (!best || d < best.d)) best = { id: e.id, d };
   }
   if (best) return { kind: 'edge', id: best.id };

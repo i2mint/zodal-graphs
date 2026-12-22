@@ -1,5 +1,6 @@
 import type { CanonicalGraph } from '@zodal/graph-core';
 import { describe, expect, it } from 'vitest';
+import { distanceToCourse } from '../src/curve.js';
 import { buildScene, edgePoints, hitTest, type Scene, type SceneOptions } from '../src/headless.js';
 
 type Pair = [source: string, target: string];
@@ -106,5 +107,20 @@ describe('an edge from a node to itself', () => {
     expect(reach(0)).toBeGreaterThan(14 + 10);
     expect(reach(1)).toBeCloseTo(reach(0) + 18);
     for (const e of s.edges) for (const [x, y] of [[e.x1, e.y1], [e.x2, e.y2]] as const) expect(Math.hypot(x, y)).toBeCloseTo(14);
+  });
+});
+
+describe('the quick rejection before a curve is followed', () => {
+  it('never turns away a point on the curve', () => {
+    const s = scene([['a', 'b'], ['b', 'a'], ['a', 'b'], ['b', 'a'], ['c', 'c']]);
+    // a cubic course that reaches as far from its chord as its control points allow
+    const cubic = { x1: 0, y1: 0, x2: 100, y2: 0, bend: [{ x: 0, y: 100 }, { x: 100, y: 100 }] };
+    for (const e of [...s.edges, cubic]) for (const p of edgePoints(e)) expect(distanceToCourse(e, p.x, p.y, 0.1)).toBeLessThan(0.1);
+  });
+
+  it('still finds the nearer of two edges in reach, when it comes after the other', () => {
+    const s = scene([['a', 'b'], ['a', 'b']]);
+    const p = middle(s, 1);
+    expect(hitTest(s, p.x, p.y, 40)).toEqual({ kind: 'edge', id: 'e1' });
   });
 });

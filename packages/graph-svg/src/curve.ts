@@ -100,7 +100,18 @@ export function edgePoints(course: EdgeCourse): Point[] {
   const degree = controls.length - 1;
   const half = Math.ceil(Math.sqrt((degree * (degree - 1) * turn) / 8 / FLATNESS) / 2);
   const steps = 2 * Math.max(1, Math.min(MAX_STEPS / 2, half || 1)); // even, so the middle of the curve is one of the points
-  return Array.from({ length: steps + 1 }, (_, i) => split(controls, i / steps).at);
+  return Array.from({ length: steps + 1 }, (_, i) => pointAt(controls, i / steps));
+}
+
+/** The point at `t` of a quadratic (3 control points) or cubic (4) curve: what `split` finds, without its arrays (a hover follows many curves). */
+function pointAt([a, b, c, d]: Point[], t: number): Point {
+  const u = 1 - t;
+  if (!d) return { x: u * u * a!.x + 2 * u * t * b!.x + t * t * c!.x, y: u * u * a!.y + 2 * u * t * b!.y + t * t * c!.y };
+  const p = u * u * u;
+  const q = 3 * u * u * t;
+  const r = 3 * u * t * t;
+  const s = t * t * t;
+  return { x: p * a!.x + q * b!.x + r * c!.x + s * d.x, y: p * a!.y + q * b!.y + r * c!.y + s * d.y };
 }
 
 /** How far a point is from the segment between two others. */
@@ -119,9 +130,11 @@ export function distanceToCourse(course: EdgeCourse, x: number, y: number, reach
   const { x1, y1, x2, y2, bend } = course;
   const direct = distanceToSegment(x, y, x1, y1, x2, y2);
   if (bend.length === 0) return direct <= reach ? direct : Infinity;
-  // a curve is nowhere further from the line between its ends than its control points are: a cheap no, before it is followed
+  // a cheap no, before the curve is followed: it is never further from the line between its ends than its control points
+  // are, times the most weight they ever have together (2t(1-t) is at most a half, 3t(1-t) at most three quarters)
   let sag = 0;
   for (const p of bend) sag = Math.max(sag, distanceToSegment(p.x, p.y, x1, y1, x2, y2));
+  sag *= bend.length === 1 ? 0.5 : 0.75;
   if (direct > reach + sag) return Infinity;
   const points = edgePoints(course);
   let nearest = Infinity;
