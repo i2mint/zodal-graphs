@@ -35,6 +35,7 @@ The file is `dist/zodal-graph-svg.iife.js` (about 20 kB, minified, the layouts i
 |---|---|
 | Pan, pinch, wheel zoom, tap | Pointer events (a mouse, a pen and a finger are one path); a tap has a finger-sized reach (`touchRadius`) |
 | Labels | Text under each node, hidden below `labelMinZoom` to declutter |
+| Keyboard, screen reader | One Tab stop; arrows move to the node that way, Home/End to the first and last, Enter or Space taps, Escape clears the selection, `+` `-` `0` zoom and fit. Each node is a button named with what it is joined to (`ariaLabel`, `describe` to change the words; `keyboard: false` for a plain picture). Edges are reached through their nodes, not one by one |
 | Compound groups | `groupBy` draws a labelled box around each group's nodes |
 | Parallel edges, loops | Edges between the same two nodes bow apart (`edgeGap`), each with its own arrowhead and its own reach for a tap; an edge from a node to itself is a loop at its upper right |
 | Style | A colour per node `type`; override per node and edge with `nodeStyle` / `edgeStyle`; selection and dashed edges built in |
