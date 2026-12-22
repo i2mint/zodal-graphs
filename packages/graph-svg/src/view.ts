@@ -5,14 +5,21 @@
  * `attachGestures`; what is under a tap comes from the pure `hitTest`. Everything the page can
  * change goes through `update`, which redraws from the scene (a few hundred nodes is cheap; the
  * view transform is one `transform` attribute, so panning and zooming never rebuild the scene).
+ *
+ * Without a pointer: the nodes are buttons with one Tab stop between them. Arrows move to the next
+ * node that way (panning to it), PageUp and PageDown to the previous and next in reading order (so
+ * every node can be reached), Home and End to the first and last, Enter or Space taps, Escape
+ * clears the selection, `+` `-` zoom and `0` fits. Each node's name says what it is joined to
+ * (`navigate.ts`). `keyboard: false` draws a plain picture instead.
  */
 
 import type { CanonicalGraph } from '@zodal/graph-core';
 import { attachGestures } from './gestures.js';
 import { stopShort, type Point } from './curve.js';
 import { hitTest, type Hit } from './hit.js';
-import { buildScene, type Scene, type SceneEdge, type SceneOptions } from './scene.js';
-import { fitTransform, toGraph, IDENTITY, type Transform } from './transform.js';
+import { allLinks, describeNode, nodeToward, readingOrder, type Direction, type NodeLinks } from './navigate.js';
+import { buildScene, type Scene, type SceneEdge, type SceneNode, type SceneOptions } from './scene.js';
+import { fitTransform, toGraph, zoomAt, IDENTITY, type Transform } from './transform.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -47,6 +54,12 @@ export interface SvgGraphOptions extends SceneOptions {
   wheelSpeed?: number;
   /** Show labels under the nodes when the zoom is at least this (declutter a large graph). Default 0.5. */
   labelMinZoom?: number;
+  /** Whether the nodes can be reached and worked from the keyboard. Default `true`. */
+  keyboard?: boolean;
+  /** The name of the whole graph for a screen reader. Default: how many nodes and edges it has. */
+  ariaLabel?: string;
+  /** A node's name for a screen reader, in place of `describeNode`. */
+  describe?: (node: SceneNode, links: NodeLinks) => string;
   /** The document to build the SVG in (a test's, or an iframe's). */
   document?: Document;
 }
@@ -78,7 +91,18 @@ const DEFAULTS = {
   tapMs: 500,
   wheelSpeed: 0.0015,
   labelMinZoom: 0.5,
+  keyboard: true,
 } as const;
+
+const ARROWS: Record<string, Direction> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+/** How much one press of `+` or `-` zooms. */
+const KEY_ZOOM = 1.25;
+/** How far the focus ring stands off its node, and the least radius it is drawn with, in screen px (it must be seen at any zoom). */
+const RING_GAP = 4;
+const RING_LEAST = 8;
+/** The width of a node's outline, in graph units. */
+const STROKE = 1.5;
+const SELECTED_STROKE = 3;
 
 /** No arrowhead is shorter than this, however near its two nodes are; for a thin edge (a graph drawn at a small scale), than this many widths. */
 const MIN_HEAD = 4;
@@ -120,7 +144,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   let hovered: string | null = null;
   const cfg = <K extends keyof typeof DEFAULTS>(key: K): (typeof DEFAULTS)[K] => (opts[key] ?? DEFAULTS[key]) as (typeof DEFAULTS)[K];
 
-  const svg = el('svg', { width: '100%', height: '100%', role: 'img' });
+  const svg = el('svg', { width: '100%', height: '100%' });
   svg.style.touchAction = 'none'; // the gestures are ours, not the browser's
   svg.style.userSelect = 'none';
   const world = el('g', { class: 'zg-world' });
@@ -128,7 +152,18 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   const gEdges = el('g', { class: 'zg-edges' });
   const gNodes = el('g', { class: 'zg-nodes' });
   const gLabels = el('g', { class: 'zg-labels', 'pointer-events': 'none' });
-  world.append(gGroups, gEdges, gNodes, gLabels);
+  const gFocus = el('g', { class: 'zg-focus', 'pointer-events': 'none' });
+  world.append(gGroups, gEdges, gNodes, gLabels, gFocus);
+  /** The node that holds the graph's Tab stop. */
+  let stop: string | null = null;
+  let circles = new Map<string, SVGCircleElement>();
+  /** The node the ring is around, and whether the focus is being put back after a redraw (the view then stays put). */
+  let ringed: string | null = null;
+  let restoring = false;
+  /** Whether the picture itself holds the focus because we put it there (an empty graph has no node to). */
+  let parked = false;
+  /** When a pointer last tapped. */
+  let tappedAt = -Infinity;
   svg.append(world);
   container.appendChild(svg);
 
@@ -143,10 +178,68 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   const applyTransform = (): void => {
     world.setAttribute('transform', `translate(${transform.x} ${transform.y}) scale(${transform.k})`);
     gLabels.setAttribute('display', transform.k >= cfg('labelMinZoom') ? 'inline' : 'none');
+    sizeRing();
+  };
+
+  /** The node with the keyboard focus, if it is one of this graph's. */
+  const focusedNode = (): string | null => {
+    const active = (svg.getRootNode() as Document | ShadowRoot).activeElement;
+    return active && gNodes.contains(active) ? active.getAttribute('data-node') : null;
+  };
+
+  const ringAround = (id: string | null): void => {
+    ringed = id;
+    gFocus.replaceChildren();
+    const node = scene.nodes.find((n) => n.id === id);
+    if (node) gFocus.appendChild(el('circle', { cx: node.x, cy: node.y, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }));
+    sizeRing();
+  };
+
+  const sizeRing = (): void => {
+    const node = scene.nodes.find((n) => n.id === ringed);
+    if (!node) return;
+    const edge = node.r + (node.selected ? SELECTED_STROKE : STROKE) / 2; // the outside of the node's outline, which zooms with it
+    gFocus.firstElementChild?.setAttribute('r', String(Math.max(edge * transform.k + RING_GAP, RING_LEAST) / transform.k));
+  };
+
+  /** One Tab stop: where it was, else the first selected node, else the first one read. */
+  const placeStop = (): void => {
+    if (stop === null || !circles.has(stop)) stop = scene.nodes.find((n) => n.selected)?.id ?? readingOrder(scene)[0]?.id ?? null;
+    for (const [id, circle] of circles) circle.setAttribute('tabindex', id === stop ? '0' : '-1');
+  };
+
+  const nameNodes = (): void => {
+    const usable = cfg('keyboard');
+    // the buttons carry the names: the drawn labels would only say them again
+    if (usable) gLabels.setAttribute('aria-hidden', 'true');
+    else gLabels.removeAttribute('aria-hidden');
+    svg.setAttribute('role', usable ? 'group' : 'img');
+    svg.setAttribute('aria-label', opts.ariaLabel ?? `Graph of ${scene.nodes.length} nodes and ${scene.edges.length} edges`);
+    if (!usable) return;
+    const describe = opts.describe ?? describeNode;
+    const links = allLinks(scene);
+    for (const node of scene.nodes) {
+      const circle = circles.get(node.id)!;
+      circle.setAttribute('role', 'button');
+      circle.setAttribute('aria-label', describe(node, links.get(node.id)!));
+      if (cfg('selectMode') !== 'none') circle.setAttribute('aria-pressed', String(node.selected));
+      circle.style.outline = 'none'; // the ring below is the focus mark, the same in every browser
+    }
+    placeStop();
+  };
+
+  const unpark = (): void => {
+    if (!parked) return;
+    parked = false;
+    svg.removeAttribute('tabindex');
   };
 
   const draw = (): void => {
-    for (const g of [gGroups, gEdges, gNodes, gLabels]) g.replaceChildren();
+    // an empty graph has no node to hold the focus: the picture keeps it until there is one again
+    const held = parked && (svg.getRootNode() as Document | ShadowRoot).activeElement === svg;
+    const focused = focusedNode();
+    for (const g of [gGroups, gEdges, gNodes, gLabels, gFocus]) g.replaceChildren();
+    circles = new Map();
     for (const g of scene.groups) {
       const { minX, minY, maxX, maxY } = g.box;
       const rect = el('rect', { x: minX, y: minY, width: maxX - minX, height: maxY - minY, rx: 14, fill: g.fill, stroke: g.stroke, 'data-group': g.name });
@@ -167,7 +260,9 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       if (head) gEdges.appendChild(el('polygon', { points: headPoints(head.base ?? { x: shaft.x2, y: shaft.y2 }, { x: e.x2, y: e.y2 }), fill: e.stroke, opacity: e.opacity, 'pointer-events': 'none' }));
     }
     for (const n of scene.nodes) {
-      gNodes.appendChild(el('circle', { cx: n.x, cy: n.y, r: n.r, fill: n.fill, stroke: n.stroke, 'stroke-width': n.selected ? 3 : 1.5, opacity: n.opacity, 'data-node': n.id }));
+      const circle = el('circle', { cx: n.x, cy: n.y, r: n.r, fill: n.fill, stroke: n.stroke, 'stroke-width': n.selected ? SELECTED_STROKE : STROKE, opacity: n.opacity, 'data-node': n.id });
+      circles.set(n.id, circle);
+      gNodes.appendChild(circle);
       if (n.label) {
         const text = el('text', { x: n.x, y: n.y + n.r + 13, 'text-anchor': 'middle', 'font-size': 12, fill: 'currentColor', opacity: n.opacity });
         text.textContent = n.label;
@@ -175,6 +270,20 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       }
     }
     applyTransform();
+    nameNodes();
+    if (!cfg('keyboard') || (focused === null && !held)) return;
+    const id = focused !== null && circles.has(focused) ? focused : stop;
+    const next = circles.get(id ?? '');
+    if (next) {
+      restoring = id === focused; // the same node: the view stays. Another one must be brought into it.
+      next.focus({ preventScroll: true });
+      restoring = false;
+      unpark();
+    } else {
+      parked = true;
+      svg.setAttribute('tabindex', '-1');
+      svg.focus({ preventScroll: true });
+    }
   };
 
   const rebuild = (): void => {
@@ -221,6 +330,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     get tapMs() { return cfg('tapMs'); },
     get wheelSpeed() { return cfg('wheelSpeed'); },
     onTap: (sx, sy, event) => {
+      tappedAt = Date.now();
       const hit = hitAt(sx, sy);
       opts.onTap?.(hit, event);
       select(hit);
@@ -232,6 +342,83 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       hovered = id;
       opts.onHover?.(hit);
     },
+  });
+
+  /** Pan the least that brings a node inside the padding. */
+  const reveal = (node: SceneNode): void => {
+    const { width, height } = size();
+    const margin = cfg('padding') + node.r * transform.k;
+    const within = (at: number, extent: number): number => (at < margin ? margin - at : at > extent - margin ? extent - margin - at : 0);
+    const dx = within(node.x * transform.k + transform.x, width);
+    const dy = within(node.y * transform.k + transform.y, height);
+    if (dx === 0 && dy === 0) return;
+    transform = { ...transform, x: transform.x + dx, y: transform.y + dy };
+    applyTransform();
+  };
+
+  const zoomBy = (factor: number): void => {
+    const { width, height } = size();
+    transform = zoomAt(transform, factor, width / 2, height / 2, limits());
+    applyTransform();
+  };
+
+  const onKey = (event: Event): void => {
+    const e = event as KeyboardEvent;
+    const id = focusedNode();
+    if (!cfg('keyboard') || id === null || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    const direction = ARROWS[e.key];
+    const step = { PageUp: -1, PageDown: 1 }[e.key];
+    if (direction || step !== undefined || e.key === 'Home' || e.key === 'End') {
+      const order = readingOrder(scene);
+      const at = order.findIndex((n) => n.id === id);
+      const next = direction ? nodeToward(scene, id, direction) : order[step !== undefined ? at + step : e.key === 'Home' ? 0 : order.length - 1];
+      if (next) circles.get(next.id)?.focus({ preventScroll: true });
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      if (!e.repeat) {
+        const hit: Hit = { kind: 'node', id };
+        opts.onTap?.(hit, e);
+        select(hit);
+      }
+    } else if (e.key === 'Escape') {
+      if (selection.nodes.size + selection.edges.size === 0 || cfg('selectMode') === 'none') return; // leave it to a dialog around us
+      select(null);
+    } else if (e.key === '+' || e.key === '=') zoomBy(KEY_ZOOM);
+    else if (e.key === '-') zoomBy(1 / KEY_ZOOM);
+    else if (e.key === '0') fit();
+    else return;
+    e.preventDefault();
+  };
+  svg.addEventListener('keydown', onKey);
+  // A screen reader or voice control may press a button with a click alone. A pointer's click has a count
+  // (`detail`) and is the gestures' tap already.
+  svg.addEventListener('click', (event) => {
+    const target = event.target as Element;
+    const id = gNodes.contains(target) ? target.getAttribute('data-node') : null;
+    // some assistive tools send the pointer events and then such a click: the tap has been answered
+    if (!cfg('keyboard') || id === null || (event as MouseEvent).detail !== 0 || Date.now() - tappedAt < cfg('tapMs')) return;
+    const hit: Hit = { kind: 'node', id };
+    opts.onTap?.(hit, event);
+    select(hit);
+  });
+  svg.addEventListener('focusin', (event) => {
+    const id = focusedNode();
+    if (id === null) return;
+    stop = id;
+    placeStop();
+    // a mouse press focuses too: the ring is for the keyboard, where the browser can tell the two apart
+    let visible = true;
+    try {
+      visible = (event.target as Element).matches(':focus-visible');
+    } catch {
+      /* no such selector here: show it */
+    }
+    ringAround(visible ? id : null);
+    const node = scene.nodes.find((n) => n.id === id);
+    if (visible && node && !restoring) reveal(node);
+  });
+  svg.addEventListener('focusout', (event) => {
+    if (event.target === svg) unpark();
+    ringAround(null);
   });
 
   const view: SvgGraphView = {

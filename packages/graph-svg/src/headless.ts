@@ -3,3 +3,4 @@ export * from './scene.js';
 export * from './transform.js';
 export { hitTest, type Hit } from './hit.js';
 export { edgePoints, type EdgeCourse, type Point } from './curve.js';
+export { describeNode, linksOf, nodeToward, readingOrder, type Direction, type NodeLinks } from './navigate.js';
