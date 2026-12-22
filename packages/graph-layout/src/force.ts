@@ -82,6 +82,8 @@ const PUSH_PASSES = 12;
 const SPREAD = 1.08;
 /** Spreads before giving up on pushing (a factor of about 2,000). */
 const MAX_SPREADS = 100;
+/** A box with more than this times the area of all the others together is stepped around, not spread from. */
+const DOMINANT = 1;
 /** The part of the area the boxes may fill when pushing starts: fuller than this, pushing gets nowhere. */
 const FILL = 0.5;
 /** How far apart, in parts of a box's side, boxes in one place start. */
@@ -123,7 +125,8 @@ export function separate(boxes: CentredBox[]): void {
           continue;
         }
         // The smaller box gives way more: a big group does not move for a single node.
-        const share = (b.width * b.height) / (a.width * a.height + b.width * b.height);
+        const areas = a.width * a.height + b.width * b.height;
+        const share = areas > 0 ? (b.width * b.height) / areas : 0.5; // two boxes with no area give way alike
         const axis = byX <= byY ? 'x' : 'y';
         const shift = (axis === 'x' ? byX : byY) * ((axis === 'x' ? dx : dy) < 0 ? -1 : 1);
         a[axis] -= shift * share;
@@ -138,10 +141,16 @@ export function separate(boxes: CentredBox[]): void {
     box.x += NUDGE * box.width * Math.sqrt(i) * Math.cos(i * GOLDEN_ANGLE);
     box.y += NUDGE * box.height * Math.sqrt(i) * Math.sin(i * GOLDEN_ANGLE);
   });
+  const sum = (of: (box: CentredBox) => number): number => boxes.reduce((total, box) => total + of(box), 0);
+  const area = (b: CentredBox): number => b.width * b.height;
+  // One box bigger than all the others together: what sits near its centre is moved out to its rim. Spreading
+  // everything until it is out would move apart, as far, the small boxes that are nearly in one place.
+  const big = boxes.reduce((most, b) => (area(b) > area(most) ? b : most));
+  const dominated = area(big) > DOMINANT * (sum(area) - area(big));
+  if (dominated) for (const b of boxes) if (b !== big) toRim(b, big);
   const xs = extent(boxes.map((b) => b.x));
   const ys = extent(boxes.map((b) => b.y));
-  const sum = (of: (box: CentredBox) => number): number => boxes.reduce((total, box) => total + of(box), 0);
-  const crowded = spreadFor(sum((b) => b.width * b.height) / FILL, xs.max - xs.min, ys.max - ys.min, sum((b) => b.width) / boxes.length, sum((b) => b.height) / boxes.length);
+  const crowded = dominated ? 1 : spreadFor(sum(area) / FILL, xs.max - xs.min, ys.max - ys.min, sum((b) => b.width) / boxes.length, sum((b) => b.height) / boxes.length);
   if (crowded > 1) {
     let clearing = 1; // the least spread that leaves no overlap; not needed beyond `crowded`
     push((byX, byY, dx, dy) => {
@@ -154,6 +163,17 @@ export function separate(boxes: CentredBox[]): void {
     for (let pass = 0; pass < PUSH_PASSES; pass++) if (push() === 0) return;
     spread(SPREAD);
   }
+}
+
+/** Move a box whose centre is in the middle half of a big one straight out, until it is just clear of it. */
+function toRim(box: CentredBox, big: CentredBox): void {
+  const dx = box.x - big.x;
+  const dy = box.y - big.y;
+  if (Math.abs(dx) >= big.width / 4 || Math.abs(dy) >= big.height / 4) return;
+  const out = Math.min((big.width + box.width) / 2 / Math.abs(dx), (big.height + box.height) / 2 / Math.abs(dy));
+  if (!Number.isFinite(out)) return; // on the very centre: no way out is better than another, pushing decides
+  box.x = big.x + dx * out;
+  box.y = big.y + dy * out;
 }
 
 /** The factor by which centres spanning `x` by `y` must spread for boxes of `width` by `height` around them to cover `area`. */
