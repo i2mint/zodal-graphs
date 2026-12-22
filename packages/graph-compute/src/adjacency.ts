@@ -234,12 +234,14 @@ export function findCycle(index: GraphIndex): Walk | null {
   return null;
 }
 
-/** Kahn's topological order, or null if the graph has a cycle. (Directed graphs.) */
+/** Kahn's topological order, or null if the graph has a cycle. (Directed graphs.) An edge to an id that is no node does not count. */
 export function topologicalOrder(index: GraphIndex): string[] | null {
   const indeg = new Map<string, number>();
   for (const n of index.nodes) indeg.set(n, 0);
   for (const n of index.nodes) {
-    for (const { to } of index.outgoing.get(n) ?? []) indeg.set(to, (indeg.get(to) ?? 0) + 1);
+    for (const { to } of index.outgoing.get(n) ?? []) {
+      if (indeg.has(to)) indeg.set(to, indeg.get(to)! + 1);
+    }
   }
   const queue = index.nodes.filter((n) => (indeg.get(n) ?? 0) === 0);
   const order: string[] = [];
@@ -248,7 +250,8 @@ export function topologicalOrder(index: GraphIndex): string[] | null {
     const u = queue[head++];
     order.push(u);
     for (const { to } of index.outgoing.get(u) ?? []) {
-      const d = (indeg.get(to) ?? 0) - 1;
+      if (!indeg.has(to)) continue;
+      const d = indeg.get(to)! - 1;
       indeg.set(to, d);
       if (d === 0) queue.push(to);
     }
