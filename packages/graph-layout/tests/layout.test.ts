@@ -68,6 +68,34 @@ describe('a cycle', () => {
     const p = layout(ring, spec, { rankSep: 10 });
     expect([p['p'].y, p['q'].y, p['r'].y]).toEqual([0, 10, 20]);
   });
+
+  it('leaves what is outside it in order, whatever was declared first', () => {
+    const ranks = (nodes: string, ...edges: string[]) => {
+      const g: CanonicalGraph = { ...dag(), nodes: [...nodes].map((id) => n(id)), edges: edges.map((x, i) => e(`e${i}`, x[0], x[1])) };
+      return Object.fromEntries(Object.entries(layout(g, { algorithm: 'dagre' }, { rankSep: 1 })).map(([id, at]) => [id, at.y]));
+    };
+    expect(ranks('adbc', 'ad', 'ab', 'bc', 'cb', 'cd')).toEqual({ a: 0, b: 1, c: 2, d: 3 });
+    expect(ranks('sxy', 'xy', 'yx', 'ys')).toEqual({ x: 0, y: 1, s: 2 });
+  });
+
+  it('random graphs: every edge that is on no cycle points down', () => {
+    let seed = 7;
+    const below = (k: number) => (seed = (seed * 48271) % 2147483647) % k;
+    for (let run = 0; run < 200; run++) {
+      const ids = Array.from({ length: 2 + below(9) }, (_, i) => `n${i}`);
+      const edges = Array.from({ length: below(16) }, (_, i) => e(`e${i}`, ids[below(ids.length)], ids[below(ids.length)]));
+      const p = layout({ ...dag(), nodes: ids.map((id) => n(id)), edges }, { algorithm: 'dagre' });
+      const reaches = (from: string, to: string, seen = new Set<string>()): boolean =>
+        from === to || (!seen.has(from) && !!seen.add(from) && edges.some((x) => x.source === from && reaches(x.target, to, seen)));
+      for (const x of edges) if (!reaches(x.target, x.source)) expect(p[x.target].y).toBeGreaterThan(p[x.source].y);
+    }
+  });
+
+  it('an undirected graph is ranked by distance from the first node', () => {
+    const g: CanonicalGraph = { ...dag(), directed: false, nodes: [n('hub'), n('a'), n('b'), n('c'), n('far')], edges: [e('1', 'a', 'hub'), e('2', 'hub', 'b'), e('3', 'c', 'hub'), e('4', 'b', 'c'), e('5', 'far', 'c')] };
+    const p = layout(g, { algorithm: 'dagre' }, { rankSep: 1 });
+    expect(['hub', 'a', 'b', 'c', 'far'].map((id) => p[id].y)).toEqual([0, 1, 1, 1, 2]);
+  });
 });
 
 /** `count` groups of `size` nodes, a chain in each, one edge from each group to the next, and a node in no group. */
@@ -167,6 +195,28 @@ describe('force layout', () => {
       expect(p).toHaveLength(g.nodes.length);
       expect(p.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y))).toBe(true);
     }
+  });
+
+  it('stays compact when the graph is dense, one group is big or the engine puts everything in one place', () => {
+    let seed = 1;
+    const below = (k: number) => (seed = (seed * 48271) % 2147483647) % k;
+    const random = (nodes: number, edges: number): CanonicalGraph => ({
+      ...dag(), nodes: Array.from({ length: nodes }, (_, i) => n(`n${i}`)), edges: Array.from({ length: edges }, (_, i) => e(`e${i}`, `n${below(nodes)}`, `n${below(nodes)}`)),
+    });
+    const spread = (g: CanonicalGraph, options = {}) => {
+      const at = Object.values(layout(g, { algorithm: 'force' }, { nodeSep: 80, ...options }));
+      const range = (of: number[]) => Math.max(...of) - Math.min(...of);
+      return Math.max(range(at.map((q) => q.x)), range(at.map((q) => q.y))) / (80 * Math.sqrt(at.length)); // 1: a square with a node every 80
+    };
+    const bigGroup = (id: string) => (Number(id.slice(1)) < 200 ? 'big' : null);
+    expect(spread(random(1000, 10000))).toBeLessThan(5);
+    expect(spread(random(700, 2000), { groupBy: bigGroup })).toBeLessThan(5);
+    const heap = (g: CanonicalGraph) => Object.fromEntries(g.nodes.map((x) => [x.id, { x: 0, y: 0 }]));
+    expect(spread(random(300, 300), { groupBy: (id: string) => `g${id}`, force: heap })).toBeLessThan(8);
+  });
+
+  it('names the node an engine forgot', () => {
+    expect(() => layout(dag(), { algorithm: 'force' }, { groupBy: () => 'all', force: () => ({}) })).toThrow(/no position for the node "a"/);
   });
 
   it('uses the engine it is given', () => {

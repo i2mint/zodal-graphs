@@ -76,53 +76,82 @@ export interface CentredBox extends Position {
   height: number;
 }
 
-const PUSH_PASSES = 60;
+/** Rounds of pushing before everything is spread out a little, and by how much. */
+const PUSH_PASSES = 12;
+const SPREAD = 1.08;
+/** Spreads before giving up on pushing (a factor of about 2,000). */
+const MAX_SPREADS = 100;
+/** The part of the area the boxes may fill when pushing starts: fuller than this, pushing gets nowhere. */
+const FILL = 0.5;
+/** How far apart, in parts of a box's side, boxes in one place start. */
+const NUDGE = 1e-3;
 /** Overlaps smaller than this part of a box's side are rounding. */
 const ROUNDING = 1e-6;
 
 /**
- * Move boxes apart (in place) until none overlaps another: pushed along the shorter way out, and
- * if that does not settle, everything is spread out from the origin by the factor that is missing.
+ * Move boxes apart (in place) until none overlaps another. Each overlapping pair is pushed along the
+ * shorter way out; whenever that does not settle, everything is spread out from the origin a little
+ * and pushed again, so the result is hardly larger than the boxes need. Boxes in a crowd are spread
+ * out first, by the area they are short of.
  */
 export function separate(boxes: CentredBox[]): void {
-  const widest = boxes.reduce((most, b) => Math.max(most, b.width), 0);
-  /** Calls `visit` for each overlapping pair with the distances between centres and those needed. */
-  const overlaps = (visit: (a: CentredBox, b: CentredBox, dx: number, dy: number, needX: number, needY: number) => void): void => {
-    // Left to right, so the boxes too far right to touch end the inner loop.
-    const sorted = [...boxes].sort((a, b) => a.x - b.x);
-    const lefts = sorted.map((b) => b.x);
-    for (let i = 0; i < sorted.length; i++) {
-      for (let j = i + 1; j < sorted.length && lefts[j]! - lefts[i]! < widest * 2; j++) {
-        const a = sorted[i]!;
-        const b = sorted[j]!;
-        const needX = (a.width + b.width) / 2;
-        const needY = (a.height + b.height) / 2;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        if (Math.abs(dx) < needX * (1 - ROUNDING) && Math.abs(dy) < needY * (1 - ROUNDING)) visit(a, b, dx, dy, needX, needY);
-      }
+  const spread = (factor: number): void => {
+    for (const box of boxes) {
+      box.x *= factor;
+      box.y *= factor;
     }
   };
-  for (let pass = 0; pass < PUSH_PASSES; pass++) {
-    let moved = false;
-    overlaps((a, b, dx, dy, needX, needY) => {
-      moved = true;
-      const byX = needX - Math.abs(dx);
-      const byY = needY - Math.abs(dy);
-      const axis = byX <= byY ? 'x' : 'y';
-      const shift = ((axis === 'x' ? byX : byY) / 2) * ((axis === 'x' ? dx : dy) < 0 ? -1 : 1);
-      a[axis] -= shift;
-      b[axis] += shift;
-    });
-    if (!moved) return;
-  }
-  let factor = 1;
-  overlaps((_a, _b, dx, dy, needX, needY) => {
-    factor = Math.max(factor, Math.min(needX / Math.abs(dx), needY / Math.abs(dy)));
+  /** Push every overlapping pair apart once, or only look; how many there were. */
+  const push = (look = false): number => {
+    let pairs = 0;
+    // Left to right by left side: the first box that starts beyond a box's right side ends its search.
+    const row = boxes.map((box) => ({ box, left: box.x - box.width / 2 })).sort((a, b) => a.left - b.left);
+    for (let i = 0; i < row.length; i++) {
+      const a = row[i]!.box;
+      const right = row[i]!.left + a.width;
+      for (let j = i + 1; j < row.length && row[j]!.left < right; j++) {
+        const b = row[j]!.box;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const byX = (a.width + b.width) / 2 - Math.abs(dx);
+        const byY = (a.height + b.height) / 2 - Math.abs(dy);
+        if (byX <= ROUNDING * (a.width + b.width) || byY <= ROUNDING * (a.height + b.height)) continue;
+        pairs++;
+        if (look) return pairs;
+        // The smaller box gives way more: a big group does not move for a single node.
+        const share = (b.width * b.height) / (a.width * a.height + b.width * b.height);
+        const axis = byX <= byY ? 'x' : 'y';
+        const shift = (axis === 'x' ? byX : byY) * ((axis === 'x' ? dx : dy) < 0 ? -1 : 1);
+        a[axis] -= shift * share;
+        b[axis] += shift * (1 - share);
+      }
+    }
+    return pairs;
+  };
+  if (push(true) === 0) return;
+  // Boxes in one place would only be pushed into a line: a hair apart on a spiral, they fill a disc.
+  boxes.forEach((box, i) => {
+    box.x += NUDGE * box.width * Math.sqrt(i) * Math.cos(i * GOLDEN_ANGLE);
+    box.y += NUDGE * box.height * Math.sqrt(i) * Math.sin(i * GOLDEN_ANGLE);
   });
-  if (!Number.isFinite(factor)) return; // two centres in one place: the pushes above part them
-  for (const box of boxes) {
-    box.x *= factor;
-    box.y *= factor;
+  const xs = extent(boxes.map((b) => b.x));
+  const ys = extent(boxes.map((b) => b.y));
+  const room = (xs.max - xs.min) * (ys.max - ys.min);
+  const needed = boxes.reduce((sum, b) => sum + b.width * b.height, 0) / FILL;
+  if (room > 0 && room < needed) spread(Math.sqrt(needed / room));
+  for (let round = 0; round < MAX_SPREADS; round++) {
+    for (let pass = 0; pass < PUSH_PASSES; pass++) if (push() === 0) return;
+    spread(SPREAD);
   }
+}
+
+/** The least and the greatest of some numbers (a spread into `Math.min` overflows the stack on a large graph). */
+export function extent(values: readonly number[]): { min: number; max: number } {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of values) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return { min, max };
 }
