@@ -80,8 +80,9 @@ const DEFAULTS = {
   labelMinZoom: 0.5,
 } as const;
 
-/** No arrowhead is drawn shorter than this, however near its two nodes are. */
+/** No arrowhead is shorter than this, however near its two nodes are; for a thin edge (a graph drawn at a small scale), than this many widths. */
 const MIN_HEAD = 4;
+const MIN_HEAD_WIDTHS = 2.7;
 
 /** The arrowhead of an edge: how far back from the tip the shaft stops, and the base of the triangle where that is not the same place; null when the edge has no direction to point along. */
 function arrowhead(edge: SceneEdge): { cut: number; base?: Point } | null {
@@ -90,9 +91,10 @@ function arrowhead(edge: SceneEdge): { cut: number; base?: Point } | null {
   if (!before) return null;
   const d = Math.hypot(edge.x2 - before.x, edge.y2 - before.y);
   const length = Math.min(5 + 3 * edge.width, d * (edge.bend.length === 0 ? 0.6 : 0.45)); // a short edge gets a smaller head, not none
-  if (length >= MIN_HEAD) return { cut: length };
+  const least = Math.min(MIN_HEAD, MIN_HEAD_WIDTHS * edge.width);
+  if (length >= least) return { cut: length };
   // nodes that almost touch: a head of the least size along that direction, longer than what the shaft gives up
-  return { cut: length, base: { x: edge.x2 - ((edge.x2 - before.x) / d) * MIN_HEAD, y: edge.y2 - ((edge.y2 - before.y) / d) * MIN_HEAD } };
+  return { cut: length, base: { x: edge.x2 - ((edge.x2 - before.x) / d) * least, y: edge.y2 - ((edge.y2 - before.y) / d) * least } };
 }
 
 /** The triangle from where the shaft stops to the tip. */

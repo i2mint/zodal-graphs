@@ -113,7 +113,14 @@ describe('an edge from a node to itself', () => {
 describe('the quick rejection before a curve is followed', () => {
   it('never turns away a point on the curve', () => {
     const s = scene([['a', 'b'], ['b', 'a'], ['a', 'b'], ['b', 'a'], ['c', 'c']]);
-    for (const e of s.edges) for (const p of edgePoints(e)) expect(hitTest(s, p.x, p.y, 0.1)?.kind).toBeDefined();
-    for (const e of s.edges) for (const p of edgePoints(e)) expect(distanceToCourse(e, p.x, p.y, 0.1)).toBeLessThan(0.1);
+    // a cubic course that reaches as far from its chord as its control points allow
+    const cubic = { x1: 0, y1: 0, x2: 100, y2: 0, bend: [{ x: 0, y: 100 }, { x: 100, y: 100 }] };
+    for (const e of [...s.edges, cubic]) for (const p of edgePoints(e)) expect(distanceToCourse(e, p.x, p.y, 0.1)).toBeLessThan(0.1);
+  });
+
+  it('still finds the nearer of two edges in reach, when it comes after the other', () => {
+    const s = scene([['a', 'b'], ['a', 'b']]);
+    const p = middle(s, 1);
+    expect(hitTest(s, p.x, p.y, 40)).toEqual({ kind: 'edge', id: 'e1' });
   });
 });

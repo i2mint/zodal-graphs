@@ -86,7 +86,7 @@ describe('createSvgGraph: what is drawn', () => {
     expect(v.element.querySelectorAll('polygon')).toHaveLength(4);
   });
 
-  it('keeps an arrowhead of a visible size between nodes less than 2 units apart', () => {
+  it('keeps an arrowhead of a least length between nodes less than 2 units apart', () => {
     const graph = demoGraph();
     const edges = [0, 1, 2].map((i) => ({ id: `p${i}`, source: 'a', target: 'b' }) as unknown as (typeof graph.edges)[number]);
     const v = mount({ positions: { a: { x: 0, y: 0 }, b: { x: 29, y: 0 } } }); // radii 14 and 14: a gap of 1
