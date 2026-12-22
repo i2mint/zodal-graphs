@@ -30,4 +30,3 @@ Dependencies: `@zodal/graph-core` (types) and `@zodal/graph-layout`. No dependen
 - Ports, editing.
 - **Overlay styling** from `@zodal/graph-compute` (roles to colours): today a host passes `nodeStyle` / `edgeStyle`; sigma has the same mapping in its headless entry, which belongs in a shared place.
 - A **registry entry** for `@zodal/graph-ui`.
-- Keyboard and screen-reader access (the SVG is `role="img"`; a table lens is the accessible alternative today).
