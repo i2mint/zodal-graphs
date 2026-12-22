@@ -15,7 +15,7 @@ published to npm at `0.1.0`, and `@zodal/graph-svg` (built here, not yet publish
 |---|---|
 | [`@zodal/graph-core`](packages/graph-core) | Canonical graph data model, capabilities vocabulary, serializer, pure adapters, `defineGraph` |
 | [`@zodal/graph-ui`](packages/graph-ui) | Schema↔render mapping registries with capability-ranked, rank-and-degrade renderer selection |
-| [`@zodal/graph-layout`](packages/graph-layout) | Renderer-agnostic layout engine (layered-by-rank, radial/ego, swimlane, circular) |
+| [`@zodal/graph-layout`](packages/graph-layout) | Renderer-agnostic layout engine (layered-by-rank, force, radial/ego, swimlane, circular; groups kept together) |
 | [`@zodal/graph-runtime`](packages/graph-runtime) | In-browser dataflow execution engine for func graphs (topo run, step, incremental recompute) |
 | [`@zodal/graph-compute`](packages/graph-compute) | Renderer-agnostic graph-theory and provenance overlay engine (computed once on the graphology hub) |
 | [`@zodal/graph-sigma`](packages/graph-sigma) | Large-sparse WebGL viz renderer (sigma.js over the graphology hub) |

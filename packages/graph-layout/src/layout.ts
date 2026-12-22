@@ -2,23 +2,28 @@
  * The layout engine — *applies* a `GraphLayout` hint to a canonical graph and returns node
  * positions. Renderer-agnostic and dependency-free: positions are written back into the
  * presentation layer (`GraphLayout.positions`) so any renderer (sigma, React Flow, …) can place
- * nodes without each reimplementing layout. Reuses `@zodal/graph-compute` for ranking
- * (`topologicalOrder`) and ego rings (`neighborhood`).
+ * nodes without each reimplementing layout. Reuses `@zodal/graph-compute` for ego rings
+ * (`neighborhood`).
  *
  * Algorithms (by `GraphLayout.algorithm`):
  *  - `hierarchical` / `dagre` / `elk` → **layered-by-rank** (longest-path depth, or a custom
  *    `rankBy`); ideal for leveled DAGs. `direction` (TB/LR/BT/RL) orients the ranks.
  *  - `radial` → **ego rings** by hop-distance from a focus set (focus at centre).
  *  - `swimlane` → **lanes** partitioned by a categorical field (default: node `type`).
- *  - `circular` → all nodes on one ring. `force` falls back to `circular` (wrap a force lib later).
+ *  - `force` → a small force-directed pass ({@link forceDirected}), or the engine in `opts.force`.
+ *  - `circular` → all nodes on one ring.
  *  - `preset` → use the spec's own `positions`.
+ *
+ * With `opts.groupBy`, the layered and force layouts are **compound**: each group is laid out on its
+ * own, then the groups are placed as boxes, so a box around a group holds its members only.
  *
  * An edge with an end that is no node of the graph (a filtered or partly loaded graph has them)
  * takes no part in a layout: only nodes get positions.
  */
 
 import type { CanonicalGraph, GraphLayout } from '@zodal/graph-core';
-import { buildIndex, topologicalOrder, neighborhood, type GraphIndex } from '@zodal/graph-compute';
+import { buildIndex, neighborhood, type GraphIndex } from '@zodal/graph-compute';
+import { forceDirected, separate, type CentredBox, type ForceEngine } from './force.js';
 
 export interface Position {
   x: number;
@@ -36,6 +41,16 @@ export interface LayoutOptions {
    * Swimlane: a node's lane key. Default: the node's `type` (swimlane) / longest-path depth (layered).
    */
   rankBy?: (nodeId: string, graph: CanonicalGraph) => number | string;
+  /**
+   * Layered and force: the group a node belongs to, or nothing. Members of a group are placed
+   * together, and no other node falls among them. Groups are ranked by the edges between them
+   * (`rankBy` ranks nodes inside a group). The other algorithms ignore it.
+   */
+  groupBy?: (nodeId: string, graph: CanonicalGraph) => string | null | undefined;
+  /** With `groupBy`: the least distance between nodes of two groups (default: twice `nodeSep`). */
+  groupSep?: number;
+  /** Force: the engine to use instead of the built-in one (d3-force, ForceAtlas2, for thousands of nodes). `nodeSep` is its `distance`. */
+  force?: ForceEngine;
   /** Radial: focus node id(s) placed at the centre (overrides `spec.params.focus`). */
   focus?: string[];
   /** Radial: max ring to lay out reachable nodes into (default: cover the whole graph). */
@@ -56,13 +71,14 @@ export function layout(whole: CanonicalGraph, spec: GraphLayout, opts: LayoutOpt
     case 'swimlane':
       return swimlane(graph, spec, opts);
     case 'circular':
-    case 'force': // no bundled force engine yet — circular is the honest fallback
       return circular(graph, opts);
+    case 'force':
+      return grouped(graph, spec, opts) ?? force(graph, opts);
     case 'hierarchical':
     case 'dagre':
     case 'elk':
     default:
-      return layered(graph, spec, opts);
+      return grouped(graph, spec, opts) ?? layered(graph, spec, opts);
   }
 }
 
@@ -84,7 +100,7 @@ function withoutDanglingEdges(graph: CanonicalGraph): CanonicalGraph {
   return edges.length === graph.edges.length ? graph : { ...graph, edges };
 }
 
-function push<K>(m: Map<K, string[]>, k: K, v: string): void {
+function push<K, V>(m: Map<K, V[]>, k: K, v: V): void {
   const list = m.get(k);
   if (list) list.push(v);
   else m.set(k, [v]);
@@ -93,15 +109,30 @@ function push<K>(m: Map<K, string[]>, k: K, v: string): void {
 const isHorizontal = (dir?: string): boolean => dir === 'LR' || dir === 'RL';
 const isReversed = (dir?: string): boolean => dir === 'BT' || dir === 'RL';
 
-/** Longest-path depth per node (0 at sources). Falls back to all-0 if the graph is cyclic. */
+/**
+ * Longest-path depth per node (0 at sources). A cycle has no longest path: when every node left
+ * waits for another, the first one already reached is taken next (else the first of all), so the
+ * edge that closes the cycle points back up and the rest keep their ranks.
+ */
 function longestPathRank(index: GraphIndex): Map<string, number> {
   const rank = new Map<string, number>(index.nodes.map((n) => [n, 0]));
-  const order = topologicalOrder(index);
-  if (!order) return rank; // cyclic — single rank; caller can pass rankBy
-  for (const u of order) {
-    const ru = rank.get(u)!;
-    for (const { to } of index.outgoing.get(u) ?? []) {
-      if ((rank.get(to) ?? 0) < ru + 1) rank.set(to, ru + 1);
+  const waiting = new Map<string, number>(rank); // edges in from nodes not placed yet
+  const stepsOf = (n: string) => (index.outgoing.get(n) ?? []).filter(({ to }) => to !== n);
+  for (const n of index.nodes) for (const { to } of stepsOf(n)) waiting.set(to, waiting.get(to)! + 1);
+  const ready = index.nodes.filter((n) => waiting.get(n) === 0);
+  for (let head = 0; waiting.size > 0; head++) {
+    if (head === ready.length) {
+      const left = [...waiting.keys()];
+      ready.push(left.find((n) => rank.get(n)! > 0) ?? left[0]!);
+    }
+    const u = ready[head]!;
+    waiting.delete(u);
+    for (const { to } of stepsOf(u)) {
+      const left = waiting.get(to);
+      if (left === undefined) continue; // placed already: this edge closes a cycle
+      rank.set(to, Math.max(rank.get(to)!, rank.get(u)! + 1));
+      waiting.set(to, left - 1);
+      if (left === 1) ready.push(to);
     }
   }
   return rank;
@@ -140,6 +171,106 @@ function layered(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions):
     });
   }
   return pos;
+}
+
+function force(graph: CanonicalGraph, opts: LayoutOptions): Positions {
+  const distance = opts.nodeSep ?? DEFAULT_NODE_SEP;
+  const pos = (opts.force ?? forceDirected)(graph, { distance });
+  if (opts.force) return pos; // its own business
+  const boxes = graph.nodes.map((n) => ({ ...pos[n.id]!, width: distance / 2, height: distance / 2 }));
+  separate(boxes);
+  return Object.fromEntries(graph.nodes.map((n, i) => [n.id, { x: boxes[i]!.x, y: boxes[i]!.y }]));
+}
+
+/** A group (or a node in none) while the groups are placed: its members around (0, 0), and the room it takes. */
+interface Block extends CentredBox {
+  ids: readonly string[];
+  pos: Positions;
+}
+
+/** The compound layout: each group on its own, then the groups as boxes. `undefined` when nothing is grouped. */
+function grouped(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions): Positions | undefined {
+  if (!opts.groupBy) return undefined;
+  const rankSep = opts.rankSep ?? DEFAULT_RANK_SEP;
+  const nodeSep = opts.nodeSep ?? DEFAULT_NODE_SEP;
+  const groupSep = opts.groupSep ?? 2 * nodeSep;
+  const horizontal = isHorizontal(spec.direction);
+
+  const members = new Map<string, CanonicalGraph['nodes']>();
+  const blockOf = new Map<string, string>();
+  for (const node of graph.nodes) {
+    const name = opts.groupBy(node.id, graph);
+    const key = name === null || name === undefined || name === '' ? `node ${node.id}` : `group ${name}`;
+    push(members, key, node);
+    blockOf.set(node.id, key);
+  }
+  if (![...members.keys()].some((key) => key.startsWith('group '))) return undefined;
+
+  const inside = new Map<string, CanonicalGraph['edges']>();
+  for (const e of graph.edges) if (blockOf.get(e.source) === blockOf.get(e.target)) push(inside, blockOf.get(e.source)!, e);
+
+  const blocks = new Map<string, Block>();
+  for (const [key, nodes] of members) {
+    const ids = nodes.map((n) => n.id);
+    const pos = layout({ ...graph, nodes, edges: inside.get(key) ?? [] }, spec, { ...opts, groupBy: undefined });
+    const xs = ids.map((id) => pos[id]!.x);
+    const ys = ids.map((id) => pos[id]!.y);
+    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    // Half the distance to a neighbour on each side: two nodes in no group stay as far apart as in a flat layout.
+    const isGroup = key.startsWith('group ');
+    const along = isGroup ? groupSep : nodeSep;
+    const across = isGroup ? Math.max(groupSep, rankSep) : spec.algorithm === 'force' ? nodeSep : rankSep;
+    blocks.set(key, {
+      ids,
+      pos: Object.fromEntries(ids.map((id) => [id, { x: pos[id]!.x - (left + right) / 2, y: pos[id]!.y - (top + bottom) / 2 }])),
+      x: 0,
+      y: 0,
+      width: right - left + (horizontal ? across : along),
+      height: bottom - top + (horizontal ? along : across),
+    });
+  }
+
+  // The graph of the blocks: an edge of the graph between two of them is an edge here.
+  const keys = [...blocks.keys()] as CanonicalGraph['nodes'][number]['id'][];
+  const between: CanonicalGraph = {
+    ...graph,
+    directed: true,
+    multigraph: true,
+    nodes: keys.map((id) => ({ id, kind: 'entity' })),
+    edges: graph.edges
+      .map((e) => ({ ...e, source: blockOf.get(e.source)! as typeof e.source, target: blockOf.get(e.target)! as typeof e.target }))
+      .filter((e) => e.source !== e.target),
+  };
+  if (spec.algorithm === 'force') {
+    const list = [...blocks.values()];
+    // Half their size apart: `separate` does the rest, so small groups do not drift away from a big one.
+    const size = list.reduce((sum, b) => sum + Math.hypot(b.width, b.height), 0) / list.length;
+    const centres = (opts.force ?? forceDirected)(between, { distance: size / 2 });
+    for (const key of keys) Object.assign(blocks.get(key)!, centres[key]);
+    separate(list);
+  } else {
+    placeInRows(keys.map((key) => blocks.get(key)!), longestPathRank(buildIndex(between)), keys, spec.direction);
+  }
+  return Object.fromEntries([...blocks.values()].flatMap((b) => b.ids.map((id) => [id, { x: b.x + b.pos[id]!.x, y: b.y + b.pos[id]!.y }])));
+}
+
+/** Set the centres of boxes in rows by rank (columns when horizontal), each row as deep as its deepest box and centred. */
+function placeInRows(boxes: CentredBox[], rankOf: Map<string, number>, keys: string[], direction?: GraphLayout['direction']): void {
+  const [along, across, wide, deep] = isHorizontal(direction) ? (['y', 'x', 'height', 'width'] as const) : (['x', 'y', 'width', 'height'] as const);
+  const sign = isReversed(direction) ? -1 : 1;
+  const rows: CentredBox[][] = [];
+  keys.forEach((key, i) => (rows[rankOf.get(key)!] ??= []).push(boxes[i]!));
+  let edge = 0;
+  for (const row of rows) {
+    const depth = Math.max(...row.map((b) => b[deep]));
+    let start = -row.reduce((sum, b) => sum + b[wide], 0) / 2;
+    for (const box of row) {
+      box[along] = start + box[wide] / 2;
+      box[across] = sign * (edge + depth / 2);
+      start += box[wide];
+    }
+    edge += depth;
+  }
 }
 
 function radial(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions): Positions {

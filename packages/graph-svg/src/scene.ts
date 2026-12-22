@@ -60,7 +60,7 @@ export interface SceneOptions {
   edgeStyle?: (edge: GraphEdge, ctx: StyleContext) => Partial<EdgeStyle> | void;
   /** The text of a node; default its `data.label`, `data.name`, else its id. */
   label?: (node: GraphNode) => string;
-  /** The compound group a node belongs to (a box is drawn around each group's nodes), or nothing. */
+  /** The compound group a node belongs to, or nothing: a box is drawn around each group's nodes, and a layered or force layout keeps them together. */
   groupBy?: (node: GraphNode) => string | null | undefined;
   /** Style of a group box, by group name. */
   groupStyle?: (name: string) => Partial<GroupStyle> | void;
@@ -131,7 +131,11 @@ export function placeNodes(graph: CanonicalGraph, options: SceneOptions = {}): P
   if (!options.layout && graph.nodes.length > 0 && graph.nodes.every((n) => n.position)) {
     return Object.fromEntries(graph.nodes.map((n) => [String(n.id), options.positions?.[String(n.id)] ?? n.position!]));
   }
-  const computed = computeLayout(graph, options.layout ?? DEFAULT_LAYOUT, options.layoutOptions);
+  const { groupBy } = options;
+  const byId = groupBy && new Map(graph.nodes.map((n) => [String(n.id), n]));
+  // a group box should hold its members only: the layered and force layouts keep them together
+  const layoutOptions = byId ? { groupBy: (id: string) => groupBy(byId.get(String(id))!), ...options.layoutOptions } : options.layoutOptions;
+  const computed = computeLayout(graph, options.layout ?? DEFAULT_LAYOUT, layoutOptions);
   const out: Positions = {};
   for (const node of graph.nodes) {
     const id = String(node.id);

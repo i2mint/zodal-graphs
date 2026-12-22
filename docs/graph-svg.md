@@ -22,7 +22,7 @@ Dependencies: `@zodal/graph-core` (types) and `@zodal/graph-layout`. No dependen
 
 ## Not in this slice
 
-- A **force layout** and a **grouped (compound) layout** in `@zodal/graph-layout` (`force` falls back to circular; `hierarchical`, `dagre` and `elk` map to one layered pass). Groups are drawn as boxes around wherever the layout put their nodes.
+- **Crossing reduction** in the layered layout (`hierarchical`, `dagre` and `elk` map to one pass that keeps declaration order within a rank), and groups within groups. With `groupBy`, the layered and force layouts place each group on its own and then the groups as boxes; `radial`, `swimlane` and `circular` ignore groups, so there a group's box can cover other nodes.
 - **Parallel edges** (a curve per edge), self-loops, ports, editing.
 - **Overlay styling** from `@zodal/graph-compute` (roles to colours): today a host passes `nodeStyle` / `edgeStyle`; sigma has the same mapping in its headless entry, which belongs in a shared place.
 - A **registry entry** for `@zodal/graph-ui`.

@@ -21,7 +21,7 @@ export const svgCapabilities: RendererCapabilities = {
   traversalOverlays: [],
   views: ['node-link'],
   maxComfortableNodes: 800, // one DOM element per node and edge
-  layoutEngines: ['layered', 'radial', 'swimlane', 'circular', 'preset'],
+  layoutEngines: ['layered', 'force', 'radial', 'swimlane', 'circular', 'preset'],
   rendering: 'svg',
   side: 'client',
 };
