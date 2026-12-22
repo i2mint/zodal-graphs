@@ -173,16 +173,38 @@ describe('the keyboard', () => {
     expect(rings()).toHaveLength(1);
     v.setTransform({ k: 0.05, x: 0, y: 0 });
     expect(Number(rings()[0]!.getAttribute('r')) * 0.05).toBeGreaterThanOrEqual(8);
+    expect(rings()[0]!.getAttribute('vector-effect')).toBe('non-scaling-stroke');
+    v.setSelection({ nodes: ['a'] });
+    v.setTransform({ k: 8, x: 0, y: 0 });
+    const outline = Number(node('a').getAttribute('r')) + Number(node('a').getAttribute('stroke-width')) / 2;
+    expect(Number(rings()[0]!.getAttribute('r')) * 8).toBeGreaterThanOrEqual(outline * 8 + 4);
     (node('a') as unknown as HTMLElement).blur();
     expect(rings()).toHaveLength(0);
   });
 
+  const click = (id: string, detail: number) => node(id).dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+
   it('answers a click with no pointer behind it, once', () => {
     const onTap = vi.fn();
-    mount({ onTap });
-    node('b').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    const onSelect = vi.fn();
+    mount({ onTap, onSelect });
+    click('b', 0);
     expect(onTap).toHaveBeenCalledTimes(1);
-    node('b').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(onSelect).toHaveBeenLastCalledWith({ nodes: ['b'], edges: [] });
+    click('b', 1);
+    expect(onTap).toHaveBeenCalledTimes(1);
+    view!.update(undefined, { keyboard: false });
+    click('a', 0);
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not answer such a click again after a tap has', () => {
+    const onTap = vi.fn();
+    const v = mount({ onTap, selectMode: 'none' });
+    const t = v.getTransform();
+    const at = { pointerId: 1, clientX: t.x, clientY: t.y, button: 0, pointerType: 'touch' }; // node a is at 0,0
+    for (const type of ['pointerdown', 'pointerup']) v.element.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), at));
+    click('a', 0);
     expect(onTap).toHaveBeenCalledTimes(1);
   });
 
@@ -193,6 +215,37 @@ describe('the keyboard', () => {
     expect(document.activeElement).toBe(v.element);
     v.update(demoGraph());
     expect(focused()).not.toBeNull();
+    expect(v.element.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('forgets the empty graph once the focus has gone elsewhere', () => {
+    const v = mount();
+    node('c').focus();
+    v.update({ ...demoGraph(), nodes: [], edges: [] });
+    const input = document.body.appendChild(document.createElement('input'));
+    input.focus();
+    expect(v.element.hasAttribute('tabindex')).toBe(false);
+    v.update(demoGraph());
+    expect(document.activeElement).toBe(input);
+    input.remove();
+  });
+
+  it('leaves a picture the page itself made focusable as it was', () => {
+    const v = mount({ keyboard: false });
+    v.element.setAttribute('tabindex', '0');
+    v.element.focus();
+    v.update(undefined, { edgeGap: 30 });
+    expect(v.element.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('brings the view to the node that takes over from a removed one', () => {
+    const v = mount({ autoFit: false });
+    node('c').focus();
+    v.setTransform({ k: 1, x: -3000, y: -3000 });
+    const graph = demoGraph();
+    v.update({ ...graph, nodes: graph.nodes.filter((n) => n.id !== 'c') });
+    expect(focused()).not.toBeNull();
+    expect(v.getTransform().x).toBeGreaterThan(-3000);
   });
 
   it('works inside a shadow root', () => {

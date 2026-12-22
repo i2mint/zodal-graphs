@@ -100,6 +100,9 @@ const KEY_ZOOM = 1.25;
 /** How far the focus ring stands off its node, and the least radius it is drawn with, in screen px (it must be seen at any zoom). */
 const RING_GAP = 4;
 const RING_LEAST = 8;
+/** The width of a node's outline, in graph units. */
+const STROKE = 1.5;
+const SELECTED_STROKE = 3;
 
 /** No arrowhead is shorter than this, however near its two nodes are; for a thin edge (a graph drawn at a small scale), than this many widths. */
 const MIN_HEAD = 4;
@@ -157,6 +160,10 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   /** The node the ring is around, and whether the focus is being put back after a redraw (the view then stays put). */
   let ringed: string | null = null;
   let restoring = false;
+  /** Whether the picture itself holds the focus because we put it there (an empty graph has no node to). */
+  let parked = false;
+  /** When a pointer last tapped. */
+  let tappedAt = -Infinity;
   svg.append(world);
   container.appendChild(svg);
 
@@ -190,7 +197,9 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
 
   const sizeRing = (): void => {
     const node = scene.nodes.find((n) => n.id === ringed);
-    if (node) gFocus.firstElementChild?.setAttribute('r', String(Math.max(node.r * transform.k + RING_GAP, RING_LEAST) / transform.k));
+    if (!node) return;
+    const edge = node.r + (node.selected ? SELECTED_STROKE : STROKE) / 2; // the outside of the node's outline, which zooms with it
+    gFocus.firstElementChild?.setAttribute('r', String(Math.max(edge * transform.k + RING_GAP, RING_LEAST) / transform.k));
   };
 
   /** One Tab stop: where it was, else the first selected node, else the first one read. */
@@ -219,9 +228,15 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     placeStop();
   };
 
+  const unpark = (): void => {
+    if (!parked) return;
+    parked = false;
+    svg.removeAttribute('tabindex');
+  };
+
   const draw = (): void => {
     // an empty graph has no node to hold the focus: the picture keeps it until there is one again
-    const held = (svg.getRootNode() as Document | ShadowRoot).activeElement === svg;
+    const held = parked && (svg.getRootNode() as Document | ShadowRoot).activeElement === svg;
     const focused = focusedNode();
     for (const g of [gGroups, gEdges, gNodes, gLabels, gFocus]) g.replaceChildren();
     circles = new Map();
@@ -245,7 +260,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       if (head) gEdges.appendChild(el('polygon', { points: headPoints(head.base ?? { x: shaft.x2, y: shaft.y2 }, { x: e.x2, y: e.y2 }), fill: e.stroke, opacity: e.opacity, 'pointer-events': 'none' }));
     }
     for (const n of scene.nodes) {
-      const circle = el('circle', { cx: n.x, cy: n.y, r: n.r, fill: n.fill, stroke: n.stroke, 'stroke-width': n.selected ? 3 : 1.5, opacity: n.opacity, 'data-node': n.id });
+      const circle = el('circle', { cx: n.x, cy: n.y, r: n.r, fill: n.fill, stroke: n.stroke, 'stroke-width': n.selected ? SELECTED_STROKE : STROKE, opacity: n.opacity, 'data-node': n.id });
       circles.set(n.id, circle);
       gNodes.appendChild(circle);
       if (n.label) {
@@ -256,14 +271,16 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     }
     applyTransform();
     nameNodes();
-    if (focused === null && !held) return;
-    const next = circles.get(focused !== null && circles.has(focused) ? focused : (stop ?? ''));
+    if (!cfg('keyboard') || (focused === null && !held)) return;
+    const id = focused !== null && circles.has(focused) ? focused : stop;
+    const next = circles.get(id ?? '');
     if (next) {
-      restoring = true;
+      restoring = id === focused; // the same node: the view stays. Another one must be brought into it.
       next.focus({ preventScroll: true });
       restoring = false;
-      svg.removeAttribute('tabindex');
+      unpark();
     } else {
+      parked = true;
       svg.setAttribute('tabindex', '-1');
       svg.focus({ preventScroll: true });
     }
@@ -313,6 +330,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     get tapMs() { return cfg('tapMs'); },
     get wheelSpeed() { return cfg('wheelSpeed'); },
     onTap: (sx, sy, event) => {
+      tappedAt = Date.now();
       const hit = hitAt(sx, sy);
       opts.onTap?.(hit, event);
       select(hit);
@@ -376,7 +394,8 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   svg.addEventListener('click', (event) => {
     const target = event.target as Element;
     const id = gNodes.contains(target) ? target.getAttribute('data-node') : null;
-    if (!cfg('keyboard') || id === null || (event as MouseEvent).detail !== 0) return;
+    // some assistive tools send the pointer events and then such a click: the tap has been answered
+    if (!cfg('keyboard') || id === null || (event as MouseEvent).detail !== 0 || Date.now() - tappedAt < cfg('tapMs')) return;
     const hit: Hit = { kind: 'node', id };
     opts.onTap?.(hit, event);
     select(hit);
@@ -397,7 +416,10 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     const node = scene.nodes.find((n) => n.id === id);
     if (visible && node && !restoring) reveal(node);
   });
-  svg.addEventListener('focusout', () => ringAround(null));
+  svg.addEventListener('focusout', (event) => {
+    if (event.target === svg) unpark();
+    ringAround(null);
+  });
 
   const view: SvgGraphView = {
     element: svg,
