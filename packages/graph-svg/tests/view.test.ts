@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSvgGraph, type SvgGraphView } from '../src/index.js';
+import { createSvgGraph, edgePoints, type Point, type SvgGraphView } from '../src/index.js';
 import { demoGraph } from './fixture.js';
 
 let view: SvgGraphView | undefined;
@@ -19,6 +19,12 @@ function mount(options: Parameters<typeof createSvgGraph>[2] = {}): SvgGraphView
 function pointer(type: string, init: { id?: number; x: number; y: number; type?: string }): Event {
   return Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId: init.id ?? 1, clientX: init.x, clientY: init.y, button: 0, pointerType: init.type ?? 'touch' });
 }
+/** How far a point is from the segment `a` to `b`. */
+const toSegment = (p: Point, a: Point, b: Point): number => {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+};
 const fire = (el: Element, e: Event): void => void el.dispatchEvent(e);
 /** Where a graph point lands on screen now. */
 const screenOf = (v: SvgGraphView, gx: number, gy: number): { x: number; y: number } => {
@@ -55,6 +61,19 @@ describe('createSvgGraph: what is drawn', () => {
       fire(v.element, pointer('pointerdown', p));
       fire(v.element, pointer('pointerup', p));
       expect(onTap.mock.lastCall![0]).toEqual({ kind: 'edge', id });
+    }
+  });
+
+  it('draws a curve on the course that a tap is judged by, up to its arrowhead', () => {
+    const graph = demoGraph();
+    const v = mount({ edgeStyle: () => ({ width: 4 }) });
+    v.update({ ...graph, edges: [['one', 'a', 'b'], ['two', 'b', 'a'], ['self', 'c', 'c']].map(([id, source, target]) => ({ id, source, target }) as unknown as (typeof graph.edges)[number]) });
+    for (const path of v.element.querySelectorAll('path')) {
+      const course = edgePoints(v.scene.edges.find((e) => e.id === path.getAttribute('data-edge'))!);
+      const n = path.getAttribute('d')!.match(/-?[\d.]+(e-?\d+)?/g)!.map(Number);
+      const drawn = edgePoints({ x1: n[0]!, y1: n[1]!, x2: n.at(-2)!, y2: n.at(-1)!, bend: Array.from({ length: n.length / 2 - 2 }, (_, i) => ({ x: n[2 + 2 * i]!, y: n[3 + 2 * i]! })) });
+      for (const p of drawn) expect(Math.min(...course.slice(1).map((q, i) => toSegment(p, course[i]!, q)))).toBeLessThan(0.1);
+      expect(Math.hypot(drawn.at(-1)!.x - course.at(-1)!.x, drawn.at(-1)!.y - course.at(-1)!.y)).toBeGreaterThan(8);
     }
   });
 

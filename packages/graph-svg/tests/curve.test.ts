@@ -55,6 +55,28 @@ describe('edges between the same two nodes', () => {
     expect(scene([['a', 'b'], ['a', 'b']], { edgeGap: 0 }).edges.every((e) => e.bend.length === 0)).toBe(true);
   });
 
+  it('arrive from outside the node, square to its rim, whatever the sizes and however near', () => {
+    for (const [ra, rb, d] of [[100, 14, 135], [40, 14, 60], [100, 100, 201], [14, 14, 30], [5, 80, 400]] as const) {
+      const radius: Record<string, number> = { a: ra, b: rb };
+      const s = scene(Array.from({ length: 6 }, (_, i): Pair => (i % 2 ? ['a', 'b'] : ['b', 'a'])), { nodeStyle: (n) => ({ r: radius[String(n.id)] ?? 14 }) }, { x: d, y: 0 });
+      s.edges.forEach((e, i) => {
+        const centre = e.target === 'a' ? 0 : d;
+        const via = e.bend[0]!;
+        // the last stretch runs along the radius, inwards
+        const cross = (e.x2 - centre) * (via.y - e.y2) - e.y2 * (via.x - e.x2);
+        const dot = (e.x2 - centre) * (via.x - e.x2) + e.y2 * (via.y - e.y2);
+        expect(cross).toBeCloseTo(0, 4);
+        expect(dot).toBeGreaterThan(0);
+        expect(Math.abs(middle(s, i).y)).toBeCloseTo(Math.abs(i - 2.5) * Math.min(18, d / 6), 2);
+      });
+    }
+  });
+
+  it('take a gap that is no use as none, or as the default', () => {
+    expect(scene([['a', 'a'], ['a', 'a']], { edgeGap: -18 }).edges.map((e) => e.bend)).toEqual(scene([['a', 'a'], ['a', 'a']], { edgeGap: 0 }).edges.map((e) => e.bend));
+    expect(scene([['a', 'b'], ['a', 'b']], { edgeGap: NaN }).edges).toEqual(scene([['a', 'b'], ['a', 'b']]).edges);
+  });
+
   it('draw nothing that is not a number when the nodes touch or share a place', () => {
     for (const b of [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 29, y: 0 }]) {
       const s = scene([['a', 'b'], ['b', 'a'], ['a', 'b']], {}, b);
@@ -72,7 +94,7 @@ describe('an edge from a node to itself', () => {
     expect(tip.x).toBeGreaterThan(0);
     expect(tip.y).toBeCloseTo(-tip.x);
     expect(reach(0)).toBeGreaterThan(14 + 10);
-    expect(reach(1)).toBeGreaterThan(reach(0) + 8);
+    expect(reach(1)).toBeCloseTo(reach(0) + 18);
     for (const e of s.edges) for (const [x, y] of [[e.x1, e.y1], [e.x2, e.y2]] as const) expect(Math.hypot(x, y)).toBeCloseTo(14);
   });
 });

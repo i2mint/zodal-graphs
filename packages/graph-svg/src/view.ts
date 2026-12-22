@@ -9,8 +9,9 @@
 
 import type { CanonicalGraph } from '@zodal/graph-core';
 import { attachGestures } from './gestures.js';
+import { stopShort, type Point } from './curve.js';
 import { hitTest, type Hit } from './hit.js';
-import { buildScene, type Scene, type SceneOptions } from './scene.js';
+import { buildScene, type Scene, type SceneEdge, type SceneOptions } from './scene.js';
 import { fitTransform, toGraph, IDENTITY, type Transform } from './transform.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -79,19 +80,18 @@ const DEFAULTS = {
   labelMinZoom: 0.5,
 } as const;
 
-/** The triangle at the end of an edge, and the point where the shaft should stop so it does not poke through the tip. */
-function arrowHead(x1: number, y1: number, x2: number, y2: number, width: number): { points: string; baseX: number; baseY: number } | null {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const d = Math.hypot(dx, dy);
-  if (d < 2) return null; // no length to point along
-  const len = Math.min(5 + 3 * width, d * 0.6); // a short edge gets a smaller head, not none
-  const ux = dx / d;
-  const uy = dy / d;
-  const baseX = x2 - ux * len;
-  const baseY = y2 - uy * len;
-  const half = len * 0.42;
-  return { points: `${x2},${y2} ${baseX - uy * half},${baseY + ux * half} ${baseX + uy * half},${baseY - ux * half}`, baseX, baseY };
+/** How long the arrowhead of an edge is; 0 when the edge has no length to point along. */
+function headLength(edge: SceneEdge): number {
+  const before = edge.bend.at(-1) ?? { x: edge.x1, y: edge.y1 };
+  const d = Math.hypot(edge.x2 - before.x, edge.y2 - before.y);
+  return d < 2 ? 0 : Math.min(5 + 3 * edge.width, d * (edge.bend.length === 0 ? 0.6 : 0.45)); // a short edge gets a smaller head, not none
+}
+
+/** The triangle from where the shaft stops to the tip. */
+function headPoints(base: Point, tip: Point): string {
+  const dx = (tip.x - base.x) * 0.42;
+  const dy = (tip.y - base.y) * 0.42;
+  return `${tip.x},${tip.y} ${base.x - dy},${base.y + dx} ${base.x + dy},${base.y - dx}`;
 }
 
 export function createSvgGraph(container: Element, graph: CanonicalGraph, options: SvgGraphOptions = {}): SvgGraphView {
@@ -146,16 +146,15 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     }
     for (const e of scene.edges) {
       // the arrowhead is a polygon in the edge's colour, not a marker: no id to collide across graphs, no `context-stroke` to support
-      const before = e.bend.at(-1) ?? { x: e.x1, y: e.y1 }; // the edge arrives from its last control point
-      const head = e.directed ? arrowHead(before.x, before.y, e.x2, e.y2, e.width) : null;
-      const end = head ? { x: head.baseX, y: head.baseY } : { x: e.x2, y: e.y2 };
+      const head = e.directed ? headLength(e) : 0;
+      const shaft = head ? stopShort(e, head) : e; // it stops where the head begins, so it does not poke through the tip
       const stroke = { stroke: e.stroke, 'stroke-width': e.width, opacity: e.opacity, 'data-edge': e.id };
-      const line = e.bend.length === 0
-        ? el('line', { x1: e.x1, y1: e.y1, x2: end.x, y2: end.y, ...stroke })
-        : el('path', { d: `M${e.x1} ${e.y1} ${e.bend.length === 1 ? 'Q' : 'C'}${[...e.bend, end].map((p) => `${p.x} ${p.y}`).join(' ')}`, fill: 'none', ...stroke });
+      const line = shaft.bend.length === 0
+        ? el('line', { x1: shaft.x1, y1: shaft.y1, x2: shaft.x2, y2: shaft.y2, ...stroke })
+        : el('path', { d: `M${shaft.x1} ${shaft.y1} ${shaft.bend.length === 1 ? 'Q' : 'C'}${[...shaft.bend, { x: shaft.x2, y: shaft.y2 }].map((p) => `${p.x} ${p.y}`).join(' ')}`, fill: 'none', ...stroke });
       if (e.dashed) line.setAttribute('stroke-dasharray', '5 4');
       gEdges.appendChild(line);
-      if (head) gEdges.appendChild(el('polygon', { points: head.points, fill: e.stroke, opacity: e.opacity, 'pointer-events': 'none' }));
+      if (head) gEdges.appendChild(el('polygon', { points: headPoints({ x: shaft.x2, y: shaft.y2 }, { x: e.x2, y: e.y2 }), fill: e.stroke, opacity: e.opacity, 'pointer-events': 'none' }));
     }
     for (const n of scene.nodes) {
       gNodes.appendChild(el('circle', { cx: n.x, cy: n.y, r: n.r, fill: n.fill, stroke: n.stroke, 'stroke-width': n.selected ? 3 : 1.5, opacity: n.opacity, 'data-node': n.id }));

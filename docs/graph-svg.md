@@ -22,7 +22,7 @@ Dependencies: `@zodal/graph-core` (types) and `@zodal/graph-layout`. No dependen
 
 ## Parallel edges and loops
 
-`curve.ts` (pure) gives an edge its course: two ends and the control points between them, none for a straight line, one for a bow, two for a loop. Edges between the same two nodes are counted together whatever their direction, so `a → b` and `b → a` part too, and are spread evenly around the straight line: with an odd number one stays straight. The gap (`edgeGap`) shrinks when many edges join two near nodes, so a bundle is never wider than the nodes are apart. The hit test and the bounds read the same course as a polyline, so what is drawn is what can be tapped and what `fit` keeps in view.
+`curve.ts` (pure) gives an edge its course: two ends and the control points between them, none for a straight line, one for a bow, two for a loop. Edges between the same two nodes are counted together whatever their direction, so `a → b` and `b → a` part too, and are spread evenly around the straight line: with an odd number one stays straight. The gap (`edgeGap`) shrinks when many edges join two near nodes, so a bundle is never wider than the nodes are apart. The hit test and the bounds read the same course as a polyline, so an edge is tapped where it is drawn, and `fit` keeps it in view. A node wins over an edge within the finger's reach of its rim, so on a graph zoomed far out a small loop can only be tapped after zooming in.
 
 ## Not in this slice
 

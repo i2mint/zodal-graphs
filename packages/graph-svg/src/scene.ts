@@ -10,7 +10,7 @@
 
 import type { CanonicalGraph, GraphEdge, GraphLayout, GraphNode } from '@zodal/graph-core';
 import { layout as computeLayout, type LayoutOptions, type Positions } from '@zodal/graph-layout';
-import { courseBetween, edgePoints, loopAt, type EdgeCourse } from './curve.js';
+import { courseBetween, edgePoints, loopAt, type EdgeCourse, type Point } from './curve.js';
 import { boundsOf, type Box } from './transform.js';
 
 export interface NodeStyle {
@@ -65,7 +65,7 @@ export interface SceneOptions {
   groupBy?: (node: GraphNode) => string | null | undefined;
   /** Style of a group box, by group name. */
   groupStyle?: (name: string) => Partial<GroupStyle> | void;
-  /** The room between two edges that join the same nodes, and between two loops of one node, in graph units; default 18. With 0 they are drawn on top of each other. */
+  /** The room between two edges that join the same nodes, and between the tips of two loops of one node, in graph units; default 18. With 0 (or less) they are drawn on top of each other. */
   edgeGap?: number;
   /** What is drawn as selected (the shape of `GraphSelection`). */
   selected?: { nodes?: Iterable<string>; edges?: Iterable<string> };
@@ -172,7 +172,7 @@ export function buildScene(graph: CanonicalGraph, options: SceneOptions = {}): S
   const byId = new Map(nodes.map((n) => [n.id, n]));
 
   const edges: SceneEdge[] = [];
-  const courses = courseEdges(graph.edges, byId, options.edgeGap ?? DEFAULT_EDGE_GAP);
+  const courses = courseEdges(graph.edges, byId, Number.isFinite(options.edgeGap) ? Math.max(0, options.edgeGap!) : DEFAULT_EDGE_GAP);
   graph.edges.forEach((edge, i) => {
     const course = courses.get(i);
     if (!course) return;
@@ -183,7 +183,11 @@ export function buildScene(graph: CanonicalGraph, options: SceneOptions = {}): S
   });
 
   const groups = buildGroups(graph, nodes, options);
-  const bounds = boundsOf([...nodes.map((n) => ({ x: n.x, y: n.y, r: n.r })), ...edges.filter((e) => e.bend.length > 0).flatMap(edgePoints), ...groups.flatMap((g) => [{ x: g.box.minX, y: g.box.minY }, { x: g.box.maxX, y: g.box.maxY }])]);
+  const within = boundsOf([...nodes.map((n) => ({ x: n.x, y: n.y, r: n.r })), ...groups.flatMap((g) => [{ x: g.box.minX, y: g.box.minY }, { x: g.box.maxX, y: g.box.maxY }])]);
+  // a curve can reach outside; only one whose control points do needs following
+  const outside = (p: Point): boolean => p.x < within!.minX || p.x > within!.maxX || p.y < within!.minY || p.y > within!.maxY;
+  const reaching = edges.filter((e) => e.bend.some(outside)).flatMap(edgePoints);
+  const bounds = within && reaching.length > 0 ? boundsOf([{ x: within.minX, y: within.minY }, { x: within.maxX, y: within.maxY }, ...reaching]) : within;
   return { nodes, edges, groups, bounds };
 }
 
@@ -193,18 +197,20 @@ export function buildScene(graph: CanonicalGraph, options: SceneOptions = {}): S
  * tapped; the loops of a node nest.
  */
 function courseEdges(edges: readonly GraphEdge[], byId: ReadonlyMap<string, SceneNode>, gap: number): Map<number, EdgeCourse> {
-  const bundles = new Map<string, number[]>();
+  const place = new Map([...byId.keys()].map((id, i) => [id, i]));
+  const bundles = new Map<number, number[]>();
   edges.forEach((edge, i) => {
-    const ends = [String(edge.source), String(edge.target)];
-    if (!ends.every((id) => byId.has(id))) return; // a dangling edge is not drawn
-    const key = JSON.stringify(ends.sort());
+    const from = place.get(String(edge.source));
+    const to = place.get(String(edge.target));
+    if (from === undefined || to === undefined) return; // a dangling edge is not drawn
+    const key = Math.min(from, to) * place.size + Math.max(from, to); // the same for both directions
     const bundle = bundles.get(key);
     if (bundle) bundle.push(i);
     else bundles.set(key, [i]);
   });
   const out = new Map<number, EdgeCourse>();
-  for (const [key, bundle] of bundles) {
-    const first = (JSON.parse(key) as [string, string])[0];
+  for (const bundle of bundles.values()) {
+    const first = String(edges[bundle[0]!]!.source);
     bundle.forEach((i, k) => {
       const a = byId.get(String(edges[i]!.source))!;
       const b = byId.get(String(edges[i]!.target))!;
