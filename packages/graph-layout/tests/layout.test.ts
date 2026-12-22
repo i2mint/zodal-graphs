@@ -307,11 +307,11 @@ describe('separate, the contrived cases (#75)', () => {
   });
 
   it('keeps a hub with many small boxes about as tight as they need', () => {
-    const small = Array.from({ length: 200 }, (_, i) => ({ x: 4000 * Math.cos(i), y: 4000 * Math.sin(i), width: 80, height: 80 }));
+    const small = Array.from({ length: 200 }, (_, i) => ({ x: 1500 * Math.cos(i), y: 1500 * Math.sin(i), width: 80, height: 80 }));
     const boxes = [{ x: 0, y: 0, width: 4000, height: 4000 }, ...small];
     separate(boxes);
     expect(clear(boxes)).toBe(true);
-    expect(Math.max(span(boxes, 'x', 'width'), span(boxes, 'y', 'height'))).toBeLessThan(9000);
+    expect(Math.max(span(boxes, 'x', 'width'), span(boxes, 'y', 'height'))).toBeLessThan(7000);
   });
 
   it('moves small boxes out of a very big one without spreading them far', () => {
