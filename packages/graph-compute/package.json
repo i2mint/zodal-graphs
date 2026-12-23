@@ -3,6 +3,11 @@
   "version": "0.2.0",
   "license": "Apache-2.0",
   "description": "Renderer-agnostic graph-theory and provenance overlay engine for zodal-graphs (computed once on the graphology hub, drawn on any renderer)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/i2mint/zodal-graphs.git",
+    "directory": "packages/graph-compute"
+  },
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.cjs",

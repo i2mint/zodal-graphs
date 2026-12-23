@@ -3,6 +3,11 @@
   "version": "0.2.0",
   "license": "Apache-2.0",
   "description": "In-browser dataflow execution engine for zodal-graphs func graphs (topo run, step, incremental recompute)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/i2mint/zodal-graphs.git",
+    "directory": "packages/graph-runtime"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

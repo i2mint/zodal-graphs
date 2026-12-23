@@ -3,6 +3,11 @@
   "version": "0.2.0",
   "license": "Apache-2.0",
   "description": "Bespoke ELAN-style interval-tier timeline for zodal-graphs — rational time, half-open intervals, Allen's 13 relations",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/i2mint/zodal-graphs.git",
+    "directory": "packages/graph-timeline"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

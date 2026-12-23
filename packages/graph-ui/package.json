@@ -3,6 +3,11 @@
   "version": "0.2.0",
   "license": "Apache-2.0",
   "description": "Renders + schema↔render mappings registries with capability-ranked, rank-and-degrade renderer selection for zodal-graphs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/i2mint/zodal-graphs.git",
+    "directory": "packages/graph-ui"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

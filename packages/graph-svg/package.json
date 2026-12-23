@@ -3,6 +3,11 @@
   "version": "0.2.0",
   "license": "Apache-2.0",
   "description": "A renderer for zodal-graphs that needs no framework: plain-DOM SVG with pan, pinch-zoom, tap, labels and compound groups, plus a one-file IIFE build with the layouts inside",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/i2mint/zodal-graphs.git",
+    "directory": "packages/graph-svg"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
