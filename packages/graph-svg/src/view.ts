@@ -371,7 +371,8 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       const hit = hitAt(sx, sy);
       tappedAt = Date.now();
       tapped = hit?.kind === 'node' ? hit.id : null;
-      tappedPoint = { x: event.clientX, y: event.clientY };
+      const { clientX: x, clientY: y } = event as PointerEvent;
+      tappedPoint = { x, y };
       opts.onTap?.(hit, event);
       select(hit);
     },
