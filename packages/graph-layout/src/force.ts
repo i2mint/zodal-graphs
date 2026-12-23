@@ -39,16 +39,27 @@ export const forceDirected: ForceEngine = (graph, { distance: k }) => {
       fx[i] = -GRAVITY * x[i]!;
       fy[i] = -GRAVITY * y[i]!;
     }
+    // Nearly all of the time goes here: what belongs to `i` stays out of the arrays, for half of it.
+    const nearest = k * k * 1e-4;
     for (let i = 0; i < n; i++) {
+      const xi = x[i]!;
+      const yi = y[i]!;
+      let fxi = fx[i]!;
+      let fyi = fy[i]!;
       for (let j = i + 1; j < n; j++) {
-        const dx = x[i]! - x[j]!;
-        const dy = y[i]! - y[j]!;
-        const f = (k * k) / Math.max(dx * dx + dy * dy, k * k * 1e-4);
-        fx[i]! += dx * f;
-        fy[i]! += dy * f;
-        fx[j]! -= dx * f;
-        fy[j]! -= dy * f;
+        const dx = xi - x[j]!;
+        const dy = yi - y[j]!;
+        const square = dx * dx + dy * dy;
+        const f = (k * k) / (square > nearest ? square : nearest);
+        const px = dx * f;
+        const py = dy * f;
+        fxi += px;
+        fyi += py;
+        fx[j]! -= px;
+        fy[j]! -= py;
       }
+      fx[i] = fxi;
+      fy[i] = fyi;
     }
     for (const [a, b] of ends) {
       const dx = x[a]! - x[b]!;
