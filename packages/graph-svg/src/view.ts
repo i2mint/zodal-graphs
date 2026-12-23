@@ -162,8 +162,11 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   let restoring = false;
   /** Whether the picture itself holds the focus because we put it there (an empty graph has no node to). */
   let parked = false;
-  /** When a pointer last tapped. */
+  /** The page's own `tabindex` on the picture, while ours is in its place. */
+  let ownTabindex: string | null = null;
+  /** When a pointer last tapped, and the node it tapped. */
   let tappedAt = -Infinity;
+  let tapped: string | null = null;
   svg.append(world);
   container.appendChild(svg);
 
@@ -231,7 +234,8 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   const unpark = (): void => {
     if (!parked) return;
     parked = false;
-    svg.removeAttribute('tabindex');
+    if (ownTabindex === null) svg.removeAttribute('tabindex');
+    else svg.setAttribute('tabindex', ownTabindex);
   };
 
   const draw = (): void => {
@@ -280,6 +284,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       restoring = false;
       unpark();
     } else {
+      if (!parked) ownTabindex = svg.getAttribute('tabindex');
       parked = true;
       svg.setAttribute('tabindex', '-1');
       svg.focus({ preventScroll: true });
@@ -330,8 +335,9 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     get tapMs() { return cfg('tapMs'); },
     get wheelSpeed() { return cfg('wheelSpeed'); },
     onTap: (sx, sy, event) => {
-      tappedAt = Date.now();
       const hit = hitAt(sx, sy);
+      tappedAt = Date.now();
+      tapped = hit?.kind === 'node' ? hit.id : null;
       opts.onTap?.(hit, event);
       select(hit);
     },
@@ -394,8 +400,9 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   svg.addEventListener('click', (event) => {
     const target = event.target as Element;
     const id = gNodes.contains(target) ? target.getAttribute('data-node') : null;
+    if (!cfg('keyboard') || id === null || (event as MouseEvent).detail !== 0) return;
     // some assistive tools send the pointer events and then such a click: the tap has been answered
-    if (!cfg('keyboard') || id === null || (event as MouseEvent).detail !== 0 || Date.now() - tappedAt < cfg('tapMs')) return;
+    if (id === tapped && Date.now() - tappedAt < cfg('tapMs')) return;
     const hit: Hit = { kind: 'node', id };
     opts.onTap?.(hit, event);
     select(hit);
@@ -417,7 +424,8 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     if (visible && node && !restoring) reveal(node);
   });
   svg.addEventListener('focusout', (event) => {
-    if (event.target === svg) unpark();
+    // Not when it is the window that lost it: the picture gets it back with the window, and still has it for the document.
+    if (event.target === svg && (svg.getRootNode() as Document | ShadowRoot).activeElement !== svg) unpark();
     ringAround(null);
   });
 

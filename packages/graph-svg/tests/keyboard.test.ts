@@ -230,6 +230,50 @@ describe('the keyboard', () => {
     input.remove();
   });
 
+  it('leaves the focus on the picture when the page put it there, whatever is drawn', () => {
+    const v = mount();
+    v.element.setAttribute('tabindex', '0');
+    v.element.focus();
+    v.update(undefined, { edgeGap: 30 });
+    v.update({ ...demoGraph(), nodes: [], edges: [] });
+    v.update(demoGraph());
+    expect(document.activeElement).toBe(v.element);
+    expect(v.element.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('gives the picture the page’s own tabindex back once it no longer holds the focus for a node', () => {
+    const v = mount();
+    const empty = { ...demoGraph(), nodes: [], edges: [] };
+    v.element.setAttribute('tabindex', '0');
+    node('c').focus();
+    v.update(empty);
+    v.update(empty); // and drawn empty again
+    expect(document.activeElement).toBe(v.element);
+    v.update(demoGraph());
+    expect(focused()).not.toBeNull();
+    expect(v.element.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('gives the focus back to a node also when the window lost it while the graph was empty', () => {
+    const v = mount();
+    node('c').focus();
+    v.update({ ...demoGraph(), nodes: [], edges: [] });
+    v.element.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); // the document's focus stays where it was
+    expect(document.activeElement).toBe(v.element);
+    v.update(demoGraph());
+    expect(focused()).not.toBeNull();
+  });
+
+  it('answers a click with no pointer behind it on another node, however soon after a tap', () => {
+    const onTap = vi.fn();
+    const v = mount({ onTap, selectMode: 'none' });
+    const t = v.getTransform();
+    const at = { pointerId: 1, clientX: t.x, clientY: t.y, button: 0, pointerType: 'touch' }; // node a is at 0,0
+    for (const type of ['pointerdown', 'pointerup']) v.element.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), at));
+    click('b', 0);
+    expect(onTap.mock.calls.map(([hit]) => hit.id)).toEqual(['a', 'b']);
+  });
+
   it('leaves a picture the page itself made focusable as it was', () => {
     const v = mount({ keyboard: false });
     v.element.setAttribute('tabindex', '0');
