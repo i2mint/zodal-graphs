@@ -3,6 +3,11 @@
   "version": "0.2.0",
   "license": "Apache-2.0",
   "description": "Canonical graph data model, capabilities vocabulary, serializer, pure adapters, and defineGraph for zodal-graphs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/i2mint/zodal-graphs.git",
+    "directory": "packages/graph-core"
+  },
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.cjs",
