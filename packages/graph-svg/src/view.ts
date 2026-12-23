@@ -164,9 +164,10 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   let parked = false;
   /** The page's own `tabindex` on the picture, while ours is in its place. */
   let ownTabindex: string | null = null;
-  /** When a pointer last tapped, and the node it tapped. */
+  /** When and where a pointer last tapped, and the node it tapped. */
   let tappedAt = -Infinity;
   let tapped: string | null = null;
+  let tappedPoint: { x: number; y: number } | null = null;
   svg.append(world);
   container.appendChild(svg);
 
@@ -258,6 +259,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     if (!parked) return;
     parked = false;
     svg.removeEventListener('focusout', onParkedBlur);
+    if (svg.getAttribute('tabindex') !== '-1') return; // the page has set its own since
     if (ownTabindex === null) svg.removeAttribute('tabindex');
     else svg.setAttribute('tabindex', ownTabindex);
   };
@@ -318,6 +320,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       svg.addEventListener('focusout', onParkedBlur);
       svg.setAttribute('tabindex', '-1');
       svg.focus({ preventScroll: true });
+      if ((svg.getRootNode() as Document | ShadowRoot).activeElement !== svg) unpark(); // it is hidden: it takes no focus
     }
   };
 
@@ -368,6 +371,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       const hit = hitAt(sx, sy);
       tappedAt = Date.now();
       tapped = hit?.kind === 'node' ? hit.id : null;
+      tappedPoint = { x: event.clientX, y: event.clientY };
       opts.onTap?.(hit, event);
       select(hit);
     },
@@ -431,8 +435,11 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     const target = event.target as Element;
     const id = gNodes.contains(target) ? target.getAttribute('data-node') : null;
     if (!cfg('keyboard') || id === null || (event as MouseEvent).detail !== 0) return;
-    // some assistive tools send the pointer events and then such a click: the tap has been answered
-    if (id === tapped && Date.now() - tappedAt < cfg('tapMs')) return;
+    // some assistive tools send the pointer events and then such a click: the tap has been answered, also when
+    // the answer moved another node to that point
+    const { clientX, clientY } = event as MouseEvent;
+    const isThere = tappedPoint?.x === clientX && tappedPoint.y === clientY;
+    if ((id === tapped || isThere) && Date.now() - tappedAt < cfg('tapMs')) return;
     const hit: Hit = { kind: 'node', id };
     opts.onTap?.(hit, event);
     select(hit);
