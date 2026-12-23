@@ -44,6 +44,9 @@ importers:
       '@zodal/graph-sigma':
         specifier: workspace:*
         version: link:packages/graph-sigma
+      '@zodal/graph-svg':
+        specifier: workspace:*
+        version: link:packages/graph-svg
       '@zodal/graph-table':
         specifier: workspace:*
         version: link:packages/graph-table

@@ -22,6 +22,7 @@
     "@zodal/graph-core": "workspace:*",
     "@zodal/graph-react-flow": "workspace:*",
     "@zodal/graph-sigma": "workspace:*",
+    "@zodal/graph-svg": "workspace:*",
     "@zodal/graph-table": "workspace:*",
     "@zodal/graph-timeline": "workspace:*",
     "@zodal/graph-ui": "workspace:*",

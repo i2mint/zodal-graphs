@@ -162,8 +162,12 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   let restoring = false;
   /** Whether the picture itself holds the focus because we put it there (an empty graph has no node to). */
   let parked = false;
-  /** When a pointer last tapped. */
+  /** The page's own `tabindex` on the picture, while ours is in its place. */
+  let ownTabindex: string | null = null;
+  /** When and where a pointer last tapped, and the node it tapped. */
   let tappedAt = -Infinity;
+  let tapped: string | null = null;
+  let tappedPoint: { x: number; y: number } | null = null;
   svg.append(world);
   container.appendChild(svg);
 
@@ -224,15 +228,46 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       circle.setAttribute('aria-label', describe(node, links.get(node.id)!));
       if (cfg('selectMode') !== 'none') circle.setAttribute('aria-pressed', String(node.selected));
       circle.style.outline = 'none'; // the ring below is the focus mark, the same in every browser
+      // On the nodes, not on the picture: Chromium makes an SVG element that listens for the focus a Tab stop.
+      circle.addEventListener('focus', onNodeFocus);
+      circle.addEventListener('blur', onNodeBlur);
     }
     placeStop();
   };
 
+  function onNodeFocus(event: FocusEvent): void {
+    const id = focusedNode();
+    if (id === null) return;
+    stop = id;
+    placeStop();
+    // a mouse press focuses too: the ring is for the keyboard, where the browser can tell the two apart
+    let visible = true;
+    try {
+      visible = (event.target as Element).matches(':focus-visible');
+    } catch {
+      /* no such selector here: show it */
+    }
+    ringAround(visible ? id : null);
+    const node = scene.nodes.find((n) => n.id === id);
+    if (visible && node && !restoring) reveal(node);
+  }
+  function onNodeBlur(): void {
+    ringAround(null);
+  }
+
   const unpark = (): void => {
     if (!parked) return;
     parked = false;
-    svg.removeAttribute('tabindex');
+    svg.removeEventListener('focusout', onParkedBlur);
+    if (svg.getAttribute('tabindex') !== '-1') return; // the page has set its own since
+    if (ownTabindex === null) svg.removeAttribute('tabindex');
+    else svg.setAttribute('tabindex', ownTabindex);
   };
+
+  function onParkedBlur(): void {
+    // Not when it is the window that lost it: the picture gets it back with the window, and still has it for the document.
+    if ((svg.getRootNode() as Document | ShadowRoot).activeElement !== svg) unpark();
+  }
 
   const draw = (): void => {
     // an empty graph has no node to hold the focus: the picture keeps it until there is one again
@@ -280,9 +315,12 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       restoring = false;
       unpark();
     } else {
+      if (!parked) ownTabindex = svg.getAttribute('tabindex');
       parked = true;
+      svg.addEventListener('focusout', onParkedBlur);
       svg.setAttribute('tabindex', '-1');
       svg.focus({ preventScroll: true });
+      if ((svg.getRootNode() as Document | ShadowRoot).activeElement !== svg) unpark(); // it is hidden: it takes no focus
     }
   };
 
@@ -330,8 +368,11 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     get tapMs() { return cfg('tapMs'); },
     get wheelSpeed() { return cfg('wheelSpeed'); },
     onTap: (sx, sy, event) => {
-      tappedAt = Date.now();
       const hit = hitAt(sx, sy);
+      tappedAt = Date.now();
+      tapped = hit?.kind === 'node' ? hit.id : null;
+      const { clientX: x, clientY: y } = event as PointerEvent;
+      tappedPoint = { x, y };
       opts.onTap?.(hit, event);
       select(hit);
     },
@@ -394,33 +435,16 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   svg.addEventListener('click', (event) => {
     const target = event.target as Element;
     const id = gNodes.contains(target) ? target.getAttribute('data-node') : null;
-    // some assistive tools send the pointer events and then such a click: the tap has been answered
-    if (!cfg('keyboard') || id === null || (event as MouseEvent).detail !== 0 || Date.now() - tappedAt < cfg('tapMs')) return;
+    if (!cfg('keyboard') || id === null || (event as MouseEvent).detail !== 0) return;
+    // some assistive tools send the pointer events and then such a click: the tap has been answered, also when
+    // the answer moved another node to that point
+    const { clientX, clientY } = event as MouseEvent;
+    const isThere = tappedPoint?.x === clientX && tappedPoint.y === clientY;
+    if ((id === tapped || isThere) && Date.now() - tappedAt < cfg('tapMs')) return;
     const hit: Hit = { kind: 'node', id };
     opts.onTap?.(hit, event);
     select(hit);
   });
-  svg.addEventListener('focusin', (event) => {
-    const id = focusedNode();
-    if (id === null) return;
-    stop = id;
-    placeStop();
-    // a mouse press focuses too: the ring is for the keyboard, where the browser can tell the two apart
-    let visible = true;
-    try {
-      visible = (event.target as Element).matches(':focus-visible');
-    } catch {
-      /* no such selector here: show it */
-    }
-    ringAround(visible ? id : null);
-    const node = scene.nodes.find((n) => n.id === id);
-    if (visible && node && !restoring) reveal(node);
-  });
-  svg.addEventListener('focusout', (event) => {
-    if (event.target === svg) unpark();
-    ringAround(null);
-  });
-
   const view: SvgGraphView = {
     element: svg,
     scene,
