@@ -9,7 +9,7 @@ import { createSvgGraph, type SvgGraphView } from '@zodal/graph-svg';
 
 const graph = (...ids: string[]): CanonicalGraph => ({
   directed: true, multigraph: false, graph: {},
-  nodes: ids.map((id) => ({ id: nodeId(id), kind: 'entity', label: `Node ${id}` })),
+  nodes: ids.map((id) => ({ id: nodeId(id), kind: 'entity', data: { label: `Node ${id}` } })),
   edges: ids.slice(1).map((id, i) => ({ id: edgeId(`${ids[i]}-${id}`), source: nodeId(ids[i]!), target: nodeId(id) })),
 });
 const layout = { algorithm: 'preset' as const, positions: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, c: { x: 100, y: 100 } } };
@@ -43,6 +43,13 @@ it('is one Tab stop: in, along with the arrows, out, and back to where it was', 
   expect(rings()).toBe(0);
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
   expect(at()).toBe('c');
+});
+
+it('without the keyboard, Tab passes it by', async () => {
+  view = createSvgGraph(host(), graph('a', 'b', 'c'), { layout, keyboard: false });
+  await userEvent.click(document.getElementById('before')!);
+  await userEvent.keyboard('{Tab}');
+  expect(at()).toBe('after');
 });
 
 it('a click selects once and draws no ring', async () => {

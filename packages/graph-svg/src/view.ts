@@ -227,16 +227,45 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       circle.setAttribute('aria-label', describe(node, links.get(node.id)!));
       if (cfg('selectMode') !== 'none') circle.setAttribute('aria-pressed', String(node.selected));
       circle.style.outline = 'none'; // the ring below is the focus mark, the same in every browser
+      // On the nodes, not on the picture: Chromium makes an SVG element that listens for the focus a Tab stop.
+      circle.addEventListener('focus', onNodeFocus);
+      circle.addEventListener('blur', onNodeBlur);
     }
     placeStop();
   };
 
+  function onNodeFocus(event: FocusEvent): void {
+    const id = focusedNode();
+    if (id === null) return;
+    stop = id;
+    placeStop();
+    // a mouse press focuses too: the ring is for the keyboard, where the browser can tell the two apart
+    let visible = true;
+    try {
+      visible = (event.target as Element).matches(':focus-visible');
+    } catch {
+      /* no such selector here: show it */
+    }
+    ringAround(visible ? id : null);
+    const node = scene.nodes.find((n) => n.id === id);
+    if (visible && node && !restoring) reveal(node);
+  }
+  function onNodeBlur(): void {
+    ringAround(null);
+  }
+
   const unpark = (): void => {
     if (!parked) return;
     parked = false;
+    svg.removeEventListener('focusout', onParkedBlur);
     if (ownTabindex === null) svg.removeAttribute('tabindex');
     else svg.setAttribute('tabindex', ownTabindex);
   };
+
+  function onParkedBlur(): void {
+    // Not when it is the window that lost it: the picture gets it back with the window, and still has it for the document.
+    if ((svg.getRootNode() as Document | ShadowRoot).activeElement !== svg) unpark();
+  }
 
   const draw = (): void => {
     // an empty graph has no node to hold the focus: the picture keeps it until there is one again
@@ -286,6 +315,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     } else {
       if (!parked) ownTabindex = svg.getAttribute('tabindex');
       parked = true;
+      svg.addEventListener('focusout', onParkedBlur);
       svg.setAttribute('tabindex', '-1');
       svg.focus({ preventScroll: true });
     }
@@ -407,28 +437,6 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     opts.onTap?.(hit, event);
     select(hit);
   });
-  svg.addEventListener('focusin', (event) => {
-    const id = focusedNode();
-    if (id === null) return;
-    stop = id;
-    placeStop();
-    // a mouse press focuses too: the ring is for the keyboard, where the browser can tell the two apart
-    let visible = true;
-    try {
-      visible = (event.target as Element).matches(':focus-visible');
-    } catch {
-      /* no such selector here: show it */
-    }
-    ringAround(visible ? id : null);
-    const node = scene.nodes.find((n) => n.id === id);
-    if (visible && node && !restoring) reveal(node);
-  });
-  svg.addEventListener('focusout', (event) => {
-    // Not when it is the window that lost it: the picture gets it back with the window, and still has it for the document.
-    if (event.target === svg && (svg.getRootNode() as Document | ShadowRoot).activeElement !== svg) unpark();
-    ringAround(null);
-  });
-
   const view: SvgGraphView = {
     element: svg,
     scene,
