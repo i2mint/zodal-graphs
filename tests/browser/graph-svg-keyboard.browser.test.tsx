@@ -70,7 +70,7 @@ it('keeps the focus while the graph is empty, and gives the page its tabindex ba
   view.update(graph());
   expect(document.activeElement).toBe(view.element);
   view.update(graph('a', 'b', 'c'));
-  expect(at()).toBe('b');
+  expect(at()).toBe('a'); // the first one: an empty graph has nothing to remember
   expect(view.element.getAttribute('tabindex')).toBe('0');
 });
 
