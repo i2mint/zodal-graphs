@@ -29,7 +29,7 @@ afterEach(() => {
 
 it('is one Tab stop: in, along with the arrows, out, and back to where it was', async () => {
   view = createSvgGraph(host(), graph('a', 'b', 'c'), { layout });
-  document.getElementById('before')!.focus();
+  await userEvent.click(document.getElementById('before')!); // the frame has the browser's focus only once it is pressed
   await userEvent.keyboard('{Tab}');
   expect(at()).toBe('a');
   expect(rings()).toBe(1);
@@ -57,7 +57,7 @@ it('a click selects once and draws no ring', async () => {
 it('keeps the focus while the graph is empty, and gives the page its tabindex back', async () => {
   view = createSvgGraph(host(), graph('a', 'b', 'c'), { layout });
   view.element.setAttribute('tabindex', '0');
-  document.getElementById('before')!.focus();
+  await userEvent.click(document.getElementById('before')!); // the frame has the browser's focus only once it is pressed
   await userEvent.keyboard('{Tab}{Tab}{ArrowRight}');
   expect(at()).toBe('b');
   view.update(graph());
@@ -76,7 +76,7 @@ it('the browser tells assistive tools of a named group of named buttons', async 
   const trees = await Promise.all((frameTree.childFrames ?? []).map(({ frame }) => send('Accessibility.getFullAXTree', { frameId: frame.id }) as Promise<Ax>));
   const seen = trees.flatMap((tree) => tree.nodes).filter((n) => !n.ignored);
   expect(seen.filter((n) => n.role?.value === 'group').map((n) => n.name?.value)).toContain('Three nodes');
-  const buttons = seen.filter((n) => n.role?.value === 'button' && n.name?.value.startsWith('Node'));
+  const buttons = seen.filter((n) => /^(toggle)?button$/i.test(n.role?.value ?? '') && n.name?.value.startsWith('Node'));
   expect(buttons.map((n) => n.name!.value)).toEqual(['Node a. To Node b.', 'Node b. To Node c. From Node a.', 'Node c. From Node b.']);
   expect(buttons.map((n) => n.properties?.find((p) => p.name === 'pressed')?.value.value)).toEqual(['false', 'true', 'false']);
   expect(seen.some((n) => n.role?.value === 'StaticText' && n.name?.value === 'Node a')).toBe(false); // the drawn label is not said again
