@@ -12,3 +12,14 @@ export function demoGraph(): CanonicalGraph {
     edges: [edge('e1', 'a', 'b'), edge('e2', 'b', 'c'), edge('e3', 'a', 'd'), edge('dangling', 'a', 'nowhere')],
   };
 }
+
+/** A graph of the given nodes (an id, or an id and whatever else a record has) and edges. */
+export function graphOf(nodes: readonly (string | ({ id: string } & Record<string, unknown>))[], edges: readonly [string, string][] = []): CanonicalGraph {
+  return {
+    directed: true,
+    multigraph: true,
+    graph: {},
+    nodes: nodes.map((n) => ({ kind: 'entity', data: {}, ...(typeof n === 'string' ? { id: n } : n) })),
+    edges: edges.map(([source, target], i) => ({ id: `e${i}`, source, target })),
+  } as unknown as CanonicalGraph;
+}
