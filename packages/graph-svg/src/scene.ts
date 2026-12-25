@@ -125,25 +125,27 @@ export function defaultLabel(node: GraphNode): string {
 /** A position that can be drawn, else `undefined`. */
 const usable = (p: Position | null | undefined): Position | undefined => (Number.isFinite(p?.x) && Number.isFinite(p?.y) ? p! : undefined);
 
-/** What `positions` itself has for a node: an id may be `constructor`, which every object inherits. */
-const positionIn = (positions: Positions | undefined, id: string): Position | undefined => (positions && Object.hasOwn(positions, id) ? usable(positions[id]) : undefined);
-
 /**
  * Positions for every node: the caller's `positions`, then the layout's, then the node's own `position` hint, else the origin.
  * With no `layout` option and a `position` on every node, the nodes' hints are used and no layout runs.
- * A position with a coordinate that is not a finite number counts as not given, wherever it comes from.
+ * A position with a coordinate that is not a finite number counts as not given, wherever it comes from; among hints,
+ * such a node goes to the middle of the others, which stay where they are.
  */
 export function placeNodes(graph: CanonicalGraph, options: SceneOptions = {}): Positions {
-  const given = (node: GraphNode): Position | undefined => positionIn(options.positions, String(node.id));
-  if (!options.layout && graph.nodes.length > 0 && graph.nodes.every((n) => usable(n.position))) {
-    return Object.fromEntries(graph.nodes.map((n) => [String(n.id), given(n) ?? n.position!]));
+  // an id may be `constructor`, which every object inherits: what is found there has no coordinates, so `usable` turns it down
+  const given = (node: GraphNode): Position | undefined => usable(options.positions?.[String(node.id)]);
+  const hints = graph.nodes.flatMap((n) => usable(n.position) ?? []);
+  if (!options.layout && hints.length > 0 && graph.nodes.every((n) => n.position)) {
+    const mean = (values: number[]): number => values.reduce((sum, v) => sum + v / values.length, 0);
+    const middle = { x: mean(hints.map((p) => p.x)), y: mean(hints.map((p) => p.y)) };
+    return Object.fromEntries(graph.nodes.map((n) => [String(n.id), given(n) ?? usable(n.position) ?? middle]));
   }
   const { groupBy } = options;
   const byId = groupBy && new Map(graph.nodes.map((n) => [String(n.id), n]));
   // a group box should hold its members only: the layered and force layouts keep them together
   const layoutOptions = byId ? { groupBy: (id: string) => groupBy(byId.get(String(id))!), ...options.layoutOptions } : options.layoutOptions;
   const computed = computeLayout(graph, options.layout ?? DEFAULT_LAYOUT, layoutOptions);
-  return Object.fromEntries(graph.nodes.map((n) => [String(n.id), given(n) ?? positionIn(computed, String(n.id)) ?? usable(n.position) ?? { x: 0, y: 0 }]));
+  return Object.fromEntries(graph.nodes.map((n) => [String(n.id), given(n) ?? usable(computed[String(n.id)]) ?? usable(n.position) ?? { x: 0, y: 0 }]));
 }
 
 /** The defaults with what a style hook answered over them: one record with a hole in it should not spoil the whole picture. */

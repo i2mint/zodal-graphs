@@ -54,8 +54,10 @@ describe('linked views', () => {
     view.setSelection({ nodes: ['b', 'a', 'a'] });
     expect(onSelect).not.toHaveBeenCalled();
     expect(view.scene).toBe(scene);
+    view.setSelection({ nodes: ['a', 'c'] }); // as many, but not the same
+    expect(onSelect.mock.calls).toEqual([[{ nodes: ['a', 'c'], edges: [] }]]);
     view.setSelection({});
-    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -96,6 +98,22 @@ describe('a node with a hole in its data', () => {
   });
 });
 
+describe('a limit or a speed that is no number', () => {
+  it('leaves the view where it was', () => {
+    const view = mount(demoGraph(), { wheelSpeed: NaN });
+    const before = view.getTransform();
+    const wheel = (): boolean => view.element.dispatchEvent(Object.assign(new Event('wheel', { cancelable: true }), { clientX: 9, clientY: 9, deltaY: -10 }));
+    wheel();
+    expect(view.getTransform()).toEqual(before);
+    view.update(undefined, { wheelSpeed: undefined, minZoom: NaN });
+    wheel();
+    expect(view.getTransform()).toEqual(before);
+    view.update(undefined, { minZoom: undefined });
+    wheel();
+    expect(view.getTransform().k).toBeGreaterThan(before.k);
+  });
+});
+
 describe('a position with a hole in it', () => {
   const chain = graphOf(['a', 'b', 'c'], [['a', 'b'], ['b', 'c']]);
   const placed = (options: SceneOptions, graph = chain): Record<string, [number, number]> => Object.fromEntries(buildScene(graph, options).nodes.map((n) => [n.id, [n.x, n.y]]));
@@ -115,17 +133,23 @@ describe('a position with a hole in it', () => {
     expect(placed({ layout }, hinted)).toEqual({ a: [1, 2], b: [7, 8], c: [0, 0] });
   });
 
-  it('one bad hint among hints: the layout runs, as when it is missing', () => {
-    const hints = (b: unknown) => graphOf([{ id: 'a', position: { x: 1, y: 1 } }, { id: 'b', position: b }, { id: 'c', position: { x: 3, y: 3 } }], [['a', 'b'], ['b', 'c']]);
-    expect(placed({}, hints({ x: NaN, y: 2 }))).toEqual(placed({}, hints(undefined)));
+  it('one bad hint among hints goes to the middle of the others, which stay', () => {
+    const hints = (b: unknown) => graphOf([{ id: 'a', position: { x: 5000, y: 1 } }, { id: 'b', position: b }, { id: 'c', position: { x: 5010, y: 3 } }], [['a', 'b'], ['b', 'c']]);
+    expect(placed({}, hints({ x: NaN, y: 2 }))).toEqual({ a: [5000, 1], b: [5005, 2], c: [5010, 3] });
+    expect(placed({ positions: { b: { x: 8, y: 9 } } }, hints({ x: NaN, y: 2 })).b).toEqual([8, 9]);
+    const none = graphOf([{ id: 'a', position: { x: NaN, y: 0 } }, { id: 'b', position: {} }]);
+    expect(placed({}, none)).toEqual(placed({}, graphOf(['a', 'b']))); // nothing to go by: the layout runs
   });
 
   it('a node may be called like something every object has', () => {
     for (const id of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
       const graph = graphOf(['a', id, 'c'], [['a', id], [id, 'c']]);
-      for (const options of [{ positions: { a: { x: 5, y: 5 } } }, { layout: { algorithm: 'preset' as const, positions: { a: { x: 5, y: 5 } } } }]) {
-        for (const n of buildScene(graph, options).nodes) expect([id, Number.isFinite(n.x), Number.isFinite(n.y)]).toEqual([id, true, true]);
+      for (const algorithm of ['hierarchical', 'radial', 'swimlane', 'circular', 'force'] as const) {
+        const places = buildScene(graph, { layout: { algorithm }, positions: { a: { x: 5, y: 7 } } }).nodes.map((n) => `${n.x} ${n.y}`);
+        expect([id, algorithm, new Set(places).size, places.some((p) => /NaN|undefined/.test(p))]).toEqual([id, algorithm, 3, false]);
       }
+      const preset = buildScene(graph, { layout: { algorithm: 'preset', positions: { a: { x: 5, y: 5 } } } });
+      expect(preset.nodes.map((n) => [n.x, n.y])).toEqual([[5, 5], [0, 0], [0, 0]]);
     }
     const positions = JSON.parse('{"__proto__": {"x": 9, "y": 9}}') as SceneOptions['positions'];
     expect(buildScene(graphOf(['a', '__proto__']), { positions }).nodes[1]).toMatchObject({ x: 9, y: 9 });
@@ -164,9 +188,12 @@ describe('the fit counts the names', () => {
     const view = mount(chain('a', 'b'));
     const { k, y } = view.getTransform();
     expect((Math.max(...view.scene.nodes.map((n) => n.y + n.r)) + 16) * k + y).toBeLessThan(600);
-    const grouped = mount(graphOf(['a']), { groupBy: () => 'A group with a long name to show' });
-    const t = grouped.getTransform();
-    expect((grouped.scene.groups[0]!.box.minX + 10 + 32 * 7.2) * t.k + t.x).toBeLessThan(800);
+    const name = 'A group with quite a long name, which says at length what all of its nodes have in common';
+    for (const labelMinZoom of [0.5, 2]) { // the title is drawn also where the names of the nodes are not
+      const grouped = mount(graphOf(['a']), { groupBy: () => name, labelMinZoom });
+      const t = grouped.getTransform();
+      expect((grouped.scene.groups[0]!.box.minX + 10 + name.length * 7.2) * t.k + t.x).toBeLessThan(800);
+    }
   });
 
   it('a small graph is not blown up: at most 1.5 times its size, unless the zoom limits say otherwise', () => {
@@ -178,12 +205,19 @@ describe('the fit counts the names', () => {
     expect(view.getTransform().k).toBe(6);
   });
 
-  it('names too long to be shown whole do not shrink the graph until they are hidden', () => {
-    const long = 'A sentence that somebody put in the name of a node, and that goes on and on. '.repeat(6);
+  it('names too long to be shown whole shrink the graph only as far as they are shown, and it stays in the middle', () => {
+    const sentence = 'A sentence that somebody put in the name of a node, and that goes on and on. ';
     const bare = mount(chain('', '', ''), LR).getTransform().k;
-    expect(mount(chain(long, long, long), LR).getTransform().k).toBeCloseTo(bare);
-    // names that are not shown at the zoom of the fit take no room either
+    for (const times of [3, 6, 30]) {
+      const { scene, ...view } = mount(chain(sentence.repeat(times), 'b', 'c'), LR);
+      const { k, x } = view.getTransform();
+      expect(k).toBe(0.5);
+      expect(((scene.nodes[0]!.x + scene.nodes[2]!.x) / 2) * k + x).toBeCloseTo(400);
+    }
+    // names that are not shown at the zoom of the fit take no room
     expect(mount(chain('Customer accounts service', 'b', 'c'), { ...LR, labelMinZoom: 5 }).getTransform().k).toBeCloseTo(bare);
+    const wide = (name: string) => mount(chain(...Array.from({ length: 40 }, () => name)), LR).getTransform().k;
+    expect(wide(sentence)).toBe(wide(''));
   });
 
   it('the bounds of the scene are still those of the shapes', () => {

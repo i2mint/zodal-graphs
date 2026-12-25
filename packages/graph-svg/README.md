@@ -34,16 +34,16 @@ The file is `dist/zodal-graph-svg.iife.js` (about 20 kB, minified, the layouts i
 | | |
 |---|---|
 | Pan, pinch, wheel zoom, tap | Pointer events (a mouse, a pen and a finger are one path); a tap has a finger-sized reach (`touchRadius`) |
-| Fit | On creation, on a new graph, and with `fit()`: the whole graph, its names included where the zoom shows them (their width is estimated from their length), and at most at 1.5 times its size, so that a graph of two nodes is not blown up. `padding` is the room around it |
+| Fit | On creation, on a new graph, and with `fit()`: the whole graph with its names and group titles, at most at 1.5 times its size, so that a graph of two nodes is not blown up. The width of a name is estimated from its length. Names never shrink the graph below `labelMinZoom`: of one too long for the picture, a part is shown. `padding` is the room around it |
 | Labels | Text under each node, hidden below `labelMinZoom` to declutter |
 | Selection | `onSelect` hears every change, by a tap, a key or `setSelection`, and nothing when the selection stays the same. Two views can therefore mirror each other: `onSelect: (s) => other.setSelection(s)` in both. An id that is not in the graph is kept |
 | Keyboard, screen reader | One Tab stop; arrows move to the node that way, PageUp/PageDown through all of them, Home/End to the first and last, Enter or Space taps, Escape clears the selection, `+` `-` `0` zoom and fit. Each node is a button named with what it is joined to (`ariaLabel`, `describe` to change the words; `keyboard: false` for a plain picture). Edges are reached through their nodes, not one by one |
 | Compound groups | `groupBy` draws a labelled box around each group's nodes |
 | Parallel edges, loops | Edges between the same two nodes bow apart (`edgeGap`), each with its own arrowhead and its own reach for a tap; an edge from a node to itself is a loop at its upper right |
-| Style | A colour per node `type`; override per node and edge with `nodeStyle` / `edgeStyle`, where a missing value or a `NaN` size leaves the default; selection and dashed edges built in |
+| Style | A colour per node `type`; override per node and edge with `nodeStyle` / `edgeStyle`, where a missing value or a `NaN` size leaves the default (`label: ''` is no label); selection and dashed edges built in |
 | Layouts | Those of `@zodal/graph-layout`: layered, force, radial, swimlane, circular, preset. With `groupBy`, the layered and force layouts keep each group's nodes together |
 | Scale | One DOM element per node and edge: interaction stays quick to about 800 nodes (`svgCapabilities`), but readability is the limit sooner (a fitted 600-node graph has nodes under a pixel wide: group, filter or zoom). For more, use `@zodal/graph-sigma` |
-| Positions | `positions` from the caller win, then the layout; with no `layout` option and a `position` on every node, those hints are used. A position that is not two finite numbers counts as not given |
+| Positions | `positions` from the caller win, then the layout; with no `layout` option and a `position` on every node, those hints are used. A position that is not two finite numbers counts as not given; among hints, that node goes to the middle of the others |
 | Not yet | Ports, editing, overlay styling from `@zodal/graph-compute` (use `nodeStyle`), a registry entry for `@zodal/graph-ui` |
 
 `@zodal/graph-svg/headless` has the DOM-free half: `buildScene` (the graph, positions and style as plain shapes), the view transform (`zoomAt`, `fitTransform`, ...) and `hitTest`. A canvas or a server-side renderer can draw the same scene. Design notes: [`docs/graph-svg.md`](../../docs/graph-svg.md).

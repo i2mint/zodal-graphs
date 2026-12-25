@@ -75,8 +75,9 @@ export interface SvgGraphView {
   getTransform(): Transform;
   setTransform(t: Transform): void;
   /**
-   * Fit the whole graph into the view, with its names where the zoom shows them (their width is estimated), and at most
-   * at 1.5 times its size: a small graph is not blown up. Zooming in further, up to `maxZoom`, is the user's.
+   * Fit the whole graph into the view, at most at 1.5 times its size: a small graph is not blown up (zooming in further, up
+   * to `maxZoom`, is the user's). The names count too (their width is estimated), but never shrink the graph to a zoom that
+   * hides them (`labelMinZoom`): of names too long for the picture, a part is shown.
    */
   fit(): void;
   getSelection(): ViewSelection;
@@ -197,6 +198,13 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     world.setAttribute('transform', `translate(${transform.x} ${transform.y}) scale(${transform.k})`);
     gLabels.setAttribute('display', transform.k >= cfg('labelMinZoom') ? 'inline' : 'none');
     sizeRing();
+  };
+
+  /** Every change of the view goes through here: one that cannot be drawn is refused. */
+  const moveTo = (t: Transform): void => {
+    if (!isUsable(t)) return;
+    transform = t;
+    applyTransform();
   };
 
   /** The node with the keyboard focus, if it is one of this graph's. */
@@ -347,11 +355,11 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   const fit = (): void => {
     const { width, height } = size();
     const { minZoom, maxZoom } = limits();
-    const showing = (box: Box | null): Transform => fitTransform(box, width, height, cfg('padding'), { minZoom, maxZoom: Math.max(minZoom, Math.min(maxZoom, MAX_FIT_ZOOM)) });
-    transform = showing(boundsWithText(scene));
-    // so small that the names are not shown: they need no room
-    if (transform.k < cfg('labelMinZoom')) transform = showing(scene.bounds);
-    applyTransform();
+    const showing = (box: Box | null, most = MAX_FIT_ZOOM): Transform => fitTransform(box, width, height, cfg('padding'), { minZoom, maxZoom: Math.max(minZoom, Math.min(maxZoom, MAX_FIT_ZOOM, most)) });
+    let t = showing(boundsWithText(scene));
+    // Names never shrink the graph to where they are hidden: they need no room there, and ones too long for the picture are shown in part.
+    if (t.k < cfg('labelMinZoom')) t = showing(boundsWithText(scene, false), cfg('labelMinZoom'));
+    moveTo(t);
   };
 
   const hitAt = (sx: number, sy: number): Hit => {
@@ -381,7 +389,8 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   };
 
   const detach = attachGestures(svg, {
-    ...{ get: () => transform, set: (t: Transform) => { transform = t; applyTransform(); } },
+    get: () => transform,
+    set: moveTo,
     get minZoom() { return cfg('minZoom'); },
     get maxZoom() { return cfg('maxZoom'); },
     get tapSlop() { return cfg('tapSlop'); },
@@ -413,14 +422,12 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     const dx = within(node.x * transform.k + transform.x, width);
     const dy = within(node.y * transform.k + transform.y, height);
     if (dx === 0 && dy === 0) return;
-    transform = { ...transform, x: transform.x + dx, y: transform.y + dy };
-    applyTransform();
+    moveTo({ ...transform, x: transform.x + dx, y: transform.y + dy });
   };
 
   const zoomBy = (factor: number): void => {
     const { width, height } = size();
-    transform = zoomAt(transform, factor, width / 2, height / 2, limits());
-    applyTransform();
+    moveTo(zoomAt(transform, factor, width / 2, height / 2, limits()));
   };
 
   const onKey = (event: Event): void => {
@@ -479,11 +486,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       if (graphChanged && cfg('autoFit')) fit();
     },
     getTransform: () => transform,
-    setTransform(t) {
-      if (!isUsable(t)) return;
-      transform = t;
-      applyTransform();
-    },
+    setTransform: moveTo,
     fit,
     getSelection: snapshot,
     setSelection(next) {

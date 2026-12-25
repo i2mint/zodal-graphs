@@ -35,11 +35,11 @@ function textWidth(text: string): number {
 /** The corners of a line of text that starts at `x`. */
 const corners = (x: number, baseline: number, width: number): { x: number; y: number }[] => [{ x, y: baseline - TEXT_SIZE }, { x: x + width, y: baseline + DESCENT * TEXT_SIZE }];
 
-/** The bounding box of the scene with its text: `scene.bounds` counts the shapes only. */
-export function boundsWithText(scene: Scene): Box | null {
+/** The bounding box of the scene with its group titles and, unless `names` is false, its node labels: `scene.bounds` counts the shapes only. */
+export function boundsWithText(scene: Scene, names = true): Box | null {
   const { bounds } = scene;
   if (!bounds) return null;
-  const labels = scene.nodes.filter((n) => n.label).flatMap((n) => {
+  const labels = scene.nodes.filter((n) => names && n.label).flatMap((n) => {
     const { x, y } = labelAt(n);
     const width = textWidth(n.label);
     return corners(x - width / 2, y, width);
