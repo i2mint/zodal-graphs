@@ -16,7 +16,7 @@ One new package, `@zodal/graph-svg`, in three layers with a seam at each:
 
 Why SVG and not canvas: text stays text (selectable, crisp, translatable), a tap can be a real DOM target later, and a few hundred elements is cheap. The honest limit is about 800 nodes (`svgCapabilities.maxComfortableNodes`); beyond that `@zodal/graph-sigma` is the renderer, and the scene is the part a canvas renderer would reuse.
 
-The one-file build is a second tsup target: an IIFE with the global `ZodalGraphSvg` and `noExternal: [/^@zodal\//]`, so `@zodal/graph-layout` and what it needs are inside (about 20 kB minified; the packages it draws from declare `sideEffects: false`, without which Zod comes along and makes it 350 kB). A test runs the built file as a plain script and draws a laid-out graph.
+The one-file build is a second tsup target: an IIFE with the global `ZodalGraphSvg` and `noExternal: [/^@zodal\//]`, so `@zodal/graph-layout` and what it needs are inside (about 30 kB minified; the packages it draws from declare `sideEffects: false`, without which Zod comes along and makes it 350 kB). A test runs the built file as a plain script and draws a laid-out graph.
 
 Dependencies: `@zodal/graph-core` (types) and `@zodal/graph-layout`. No dependency on `@zodal/graph-ui` or any other renderer (satellites do not depend on each other); a registry entry is for the host to build from `svgCapabilities`.
 
@@ -27,6 +27,8 @@ Dependencies: `@zodal/graph-core` (types) and `@zodal/graph-layout`. No dependen
 ## The fit
 
 `fit` shows the shapes and the text. `label.ts` (pure) has the place of the names and estimates their width from the number of characters: measuring them needs a page that is laid out, which a hidden tab or a server does not have. Names count only as far as `labelMinZoom`, the zoom that hides them: one very long name does not shrink the graph to nothing, and is shown in part instead. Group titles are drawn at every zoom, so they count as far as `minZoom`: a very long one can shrink the graph until the names are hidden. The scale a fit chooses stops at 1.5, apart from `maxZoom`, which is the user's limit. `Scene.bounds` stays the box of the shapes alone.
+
+The view keeps the places that the layout gave, and builds every scene from them until the graph or a layout option changes: a tap redraws, and an engine that starts at random would otherwise move every node under the finger.
 
 A fit holds while the picture changes size, until the user or the page moves the view. Fitting only once, at the first size, is not enough: a panel that opens with an animation is a few pixels high at first.
 

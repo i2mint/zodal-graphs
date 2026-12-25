@@ -124,8 +124,8 @@ export function defaultLabel(node: GraphNode): string {
   return typeof text === 'string' || typeof text === 'number' ? String(text) : String(node.id);
 }
 
-/** A position that can be drawn, else `undefined`. */
-const usable = (p: Position | null | undefined): Position | undefined => (Number.isFinite(p?.x) && Number.isFinite(p?.y) ? p! : undefined);
+/** A copy of a position that can be drawn, else `undefined`. */
+const usable = (p: Position | null | undefined): Position | undefined => (Number.isFinite(p?.x) && Number.isFinite(p?.y) ? { x: p!.x, y: p!.y } : undefined);
 
 /**
  * Positions for every node: the caller's `positions`, then the layout's, then the node's own `position` hint, else the origin.
