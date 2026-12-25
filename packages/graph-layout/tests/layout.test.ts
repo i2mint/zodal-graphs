@@ -347,7 +347,8 @@ describe('radial: the rings have room for their nodes', () => {
 
   it.each([1, 2, 12, 13, 40, 300])('the %i neighbours of a hub are `nodeSep` apart', (count) => {
     expect(nearest(layout(star(count), spec))).toBeGreaterThanOrEqual(80 - 1e-6);
-    expect(nearest(layout(star(count), spec, { nodeSep: 200 }))).toBeGreaterThanOrEqual(Math.min(200, 160) - 1e-6);
+    const { hub: _, ...ring } = layout(star(count), spec, { nodeSep: 200 });
+    expect(nearest(ring)).toBeGreaterThanOrEqual(200 - 1e-6);
   });
 
   it('a ring outside a crowded one keeps its distance to it', () => {
@@ -355,6 +356,11 @@ describe('radial: the rings have room for their nodes', () => {
     const radius = (id: string) => Math.hypot(p[id].x, p[id].y);
     expect(radius('far') - radius('leaf0')).toBeCloseTo(160);
     expect(radius('alone') - radius('far')).toBeCloseTo(160); // what the focus does not reach is outside
+  });
+
+  it('a node beyond `radius` is outside the last ring, with those that nothing joins', () => {
+    const p = layout(dag(), { algorithm: 'radial', params: { focus: ['a'] } }, { radius: 1 });
+    expect(['a', 'b', 'c', 'd', 'e'].map((id) => Math.round(Math.hypot(p[id].x, p[id].y)))).toEqual([0, 160, 160, 320, 320]);
   });
 
   it('several nodes at the focus are apart, and inside the first ring', () => {
