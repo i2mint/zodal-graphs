@@ -12,10 +12,8 @@ goal" decision.
 ## Install
 
 ```bash
-pnpm add @zodal/graph-runtime
+pnpm add @zodal/graph-runtime @zodal/graph-core
 ```
-
-`@zodal/graph-core` comes transitively.
 
 ## Use
 
