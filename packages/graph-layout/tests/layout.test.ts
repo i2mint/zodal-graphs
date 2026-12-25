@@ -333,3 +333,43 @@ describe('separate, the contrived cases (#75)', () => {
     expect(Math.max(span(boxes, 'x', 'width'), span(boxes, 'y', 'height'))).toBeLessThan(5000 + 3 * 80);
   });
 });
+
+describe('radial: the rings have room for their nodes', () => {
+  const star = (count: number, more: ReturnType<typeof e>[] = [], moreNodes: ReturnType<typeof n>[] = []): CanonicalGraph => {
+    const leaves = Array.from({ length: count }, (_, i) => `leaf${i}`);
+    return { ...dag(), nodes: [n('hub'), ...leaves.map((id) => n(id)), ...moreNodes], edges: [...leaves.map((id) => e(`hub-${id}`, 'hub', id)), ...more] };
+  };
+  const nearest = (p: Record<string, { x: number; y: number }>): number => {
+    const all = Object.values(p);
+    return Math.min(...all.flatMap((a, i) => all.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y))));
+  };
+  const spec = { algorithm: 'radial' } as const;
+
+  it.each([1, 2, 12, 13, 40, 300])('the %i neighbours of a hub are `nodeSep` apart', (count) => {
+    expect(nearest(layout(star(count), spec))).toBeGreaterThanOrEqual(80 - 1e-6);
+    const { hub: _, ...ring } = layout(star(count), spec, { nodeSep: 200 });
+    expect(nearest(ring)).toBeGreaterThanOrEqual(200 - 1e-6);
+  });
+
+  it('a ring outside a crowded one keeps its distance to it', () => {
+    const p = layout(star(100, [e('next', 'leaf0', 'far')], [n('far'), n('alone')]), spec);
+    const radius = (id: string) => Math.hypot(p[id].x, p[id].y);
+    expect(radius('far') - radius('leaf0')).toBeCloseTo(160);
+    expect(radius('alone') - radius('far')).toBeCloseTo(160); // what the focus does not reach is outside
+  });
+
+  it('a node beyond `radius` is outside the last ring, with those that nothing joins', () => {
+    const p = layout(dag(), { algorithm: 'radial', params: { focus: ['a'] } }, { radius: 1 });
+    expect(['a', 'b', 'c', 'd', 'e'].map((id) => Math.round(Math.hypot(p[id].x, p[id].y)))).toEqual([0, 160, 160, 320, 320]);
+  });
+
+  it('several nodes at the focus are apart, and inside the first ring', () => {
+    const p = layout(dag(), { algorithm: 'radial', params: { focus: ['a', 'b', 'c'] } });
+    expect(nearest(p)).toBeGreaterThanOrEqual(80 - 1e-6);
+  });
+
+  it('rings with room are where they were: one `rankSep` apart', () => {
+    const p = layout(dag(), { algorithm: 'radial', params: { focus: ['a'] } });
+    expect(['b', 'c', 'd', 'e'].map((id) => Math.round(Math.hypot(p[id].x, p[id].y)))).toEqual([160, 160, 320, 480]);
+  });
+});

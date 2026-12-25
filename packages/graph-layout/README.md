@@ -29,7 +29,7 @@ console.log(positions['plot']); // { x: 200, y: 0 }
 |---|---|
 | `hierarchical` | in ranks, along the edges |
 | `force` | by attraction and repulsion |
-| `radial` | in rings around the nodes in `focus` |
+| `radial` | in rings around the nodes in `focus`, `rankSep` apart or more: a ring grows until its nodes are `nodeSep` apart |
 | `swimlane` | in lanes, by the node's type or `rankBy` |
 | `circular` | on a circle |
 | `preset` | where `positions` says |
