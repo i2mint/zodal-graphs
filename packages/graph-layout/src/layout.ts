@@ -8,7 +8,7 @@
  * Algorithms (by `GraphLayout.algorithm`):
  *  - `hierarchical` / `dagre` / `elk` → **layered-by-rank** (longest-path depth, or a custom
  *    `rankBy`); ideal for leveled DAGs. `direction` (TB/LR/BT/RL) orients the ranks.
- *  - `radial` → **ego rings** by hop-distance from a focus set (focus at centre).
+ *  - `radial` → **ego rings** by hop-distance from a focus set (focus at centre), each wide enough for its nodes.
  *  - `swimlane` → **lanes** partitioned by a categorical field (default: node `type`).
  *  - `force` → a small force-directed pass ({@link forceDirected}), or the engine in `opts.force`.
  *  - `circular` → all nodes on one ring.
@@ -32,9 +32,9 @@ export interface Position {
 export type Positions = Record<string, Position>;
 
 export interface LayoutOptions {
-  /** Distance between successive ranks (layered) / lanes (swimlane) / rings (radial). */
+  /** Distance between successive ranks (layered) / lanes (swimlane) / rings (radial: the least distance). */
   rankSep?: number;
-  /** Distance between nodes within a rank / lane / circle. */
+  /** Distance between nodes within a rank / lane / circle; the least one within a ring (radial). */
   nodeSep?: number;
   /**
    * Layered: a node's rank key (number → used directly; string/other → ordered categorically).
@@ -300,6 +300,7 @@ function placeInRows(boxes: CentredBox[], rankOf: Map<string, number>, keys: str
 function radial(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions): Positions {
   const index = buildIndex(graph);
   const ringSep = opts.rankSep ?? DEFAULT_RANK_SEP;
+  const nodeSep = opts.nodeSep ?? DEFAULT_NODE_SEP;
   const focus =
     opts.focus ??
     (Array.isArray(spec.params?.focus) ? (spec.params!.focus as string[]) : undefined) ??
@@ -314,12 +315,12 @@ function radial(graph: CanonicalGraph, spec: GraphLayout, opts: LayoutOptions): 
   const maxRing = Math.max(0, ...[...byRing.keys()].filter((r) => r >= 0));
 
   const pos: Positions = {};
-  for (const [ring, ids] of byRing) {
-    const radius = (ring < 0 ? maxRing + 1 : ring) * ringSep;
-    if (ring === 0 && ids.length === 1) {
-      pos[ids[0]] = { x: 0, y: 0 };
-      continue;
-    }
+  let radius = 0;
+  for (let ring = 0; ring <= maxRing + 1; ring++) {
+    const ids = byRing.get(ring > maxRing ? -1 : ring) ?? [];
+    // the least radius at which neighbours on the ring are `nodeSep` apart
+    const roomy = ids.length > 1 ? nodeSep / (2 * Math.sin(Math.PI / ids.length)) : 0;
+    radius = ring === 0 ? roomy : Math.max(radius + ringSep, roomy);
     ids.forEach((id, i) => {
       const theta = (i / ids.length) * 2 * Math.PI;
       pos[id] = { x: radius * Math.cos(theta), y: radius * Math.sin(theta) };
