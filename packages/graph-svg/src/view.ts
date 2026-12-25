@@ -44,7 +44,7 @@ export interface SvgGraphOptions extends SceneOptions {
   maxZoom?: number;
   /** Space around the graph when fitted, in px. */
   padding?: number;
-  /** Fit the graph into view (see `fit`) on creation and whenever the graph changes. Default `true`. */
+  /** Fit the graph into view (see `fit`) on creation and whenever the graph changes. Default `true`; with `false`, only `fit()` does. */
   autoFit?: boolean;
   /** Extra reach of a tap in px (a finger is wide). */
   touchRadius?: number;
@@ -70,7 +70,7 @@ export interface SvgGraphView {
   readonly element: SVGSVGElement;
   /** The scene as drawn. */
   readonly scene: Scene;
-  /** Redraw with a new graph and / or options (merged over the last). */
+  /** Redraw with a new graph and / or options (merged over the last). What is selected stays selected, also while it is not in the graph. */
   update(graph?: CanonicalGraph, options?: Partial<SvgGraphOptions>): void;
   getTransform(): Transform;
   setTransform(t: Transform): void;
@@ -78,6 +78,8 @@ export interface SvgGraphView {
    * Fit the whole graph into the view, at most at 1.5 times its size: a small graph is not blown up (zooming in further, up
    * to `maxZoom`, is the user's). The names count too (their width is estimated), but never shrink the graph to a zoom that
    * hides them (`labelMinZoom`): of names too long for the picture, a part is shown.
+   * It is done again when the picture changes size (a hidden tab is shown, a phone is turned), until the user or
+   * `setTransform` moves the view. To keep a fitted view as it is: `view.setTransform(view.getTransform())`.
    */
   fit(): void;
   getSelection(): ViewSelection;
@@ -157,6 +159,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   let selection = toSets(options.selected);
   let transform: Transform = IDENTITY;
   let hovered: string | null = null;
+  let destroyed = false;
   /** An option, or its default where it is not given (`NaN` counts as not given). */
   const cfg = <K extends keyof typeof DEFAULTS>(key: K): (typeof DEFAULTS)[K] => (Number.isNaN(opts[key]) ? DEFAULTS[key] : (opts[key] ?? DEFAULTS[key])) as (typeof DEFAULTS)[K];
 
@@ -189,9 +192,14 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
 
   let scene: Scene = buildScene(current, { ...opts, selected: selection });
 
-  const size = (): { width: number; height: number } => {
-    const r = (container as HTMLElement).getBoundingClientRect?.();
-    return { width: r?.width || Number(svg.getAttribute('data-width')) || 800, height: r?.height || Number(svg.getAttribute('data-height')) || 600 };
+  /** The room there is to draw in, and whether the page gives it any yet (in a hidden tab, or off the page, a guess stands in). */
+  const size = (): { width: number; height: number; known: boolean } => {
+    // The svg's, not the container's, which counts its padding and border. The client size is that of the layout: a panel that
+    // opens with a CSS scale has it from the start. Where there is none, what is on the screen.
+    const r = svg.getBoundingClientRect();
+    const width = svg.clientWidth || r.width;
+    const height = svg.clientHeight || r.height;
+    return { width: width || Number(svg.getAttribute('data-width')) || 800, height: height || Number(svg.getAttribute('data-height')) || 600, known: width > 0 && height > 0 };
   };
   const limits = (): { minZoom: number; maxZoom: number } => ({ minZoom: cfg('minZoom'), maxZoom: cfg('maxZoom') });
 
@@ -202,10 +210,15 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   };
 
   /** Every change of the view goes through here: one that cannot be drawn is refused. */
-  const moveTo = (t: Transform): void => {
+  const setView = (t: Transform): void => {
     if (!isUsable(t)) return;
     transform = t;
     applyTransform();
+  };
+  /** The view that the user or the page has chosen: it stays, whatever size the picture gets. */
+  const moveTo = (t: Transform): void => {
+    if (isUsable(t)) stopFollowing();
+    setView(t);
   };
 
   /** The node with the keyboard focus, if it is one of this graph's. */
@@ -353,7 +366,29 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     draw();
   };
 
+  /** While the view is as `fit` left it, it is fitted again when the picture changes size: a tab is shown, a panel opens, a phone is turned. */
+  let sizeWatch: ResizeObserver | null = null;
+  /** The node that the focus brought into view since the last `fit()`: a change of size keeps it there, also when the focus has gone on to the panel that it opened. */
+  let revealed: string | null = null;
+  const stopFollowing = (): void => {
+    sizeWatch?.disconnect();
+    sizeWatch = null;
+  };
+  const followSize = (): void => {
+    const Observer = (doc.defaultView as (Window & typeof globalThis) | null)?.ResizeObserver;
+    if (sizeWatch || destroyed || !Observer) return;
+    sizeWatch = new Observer(() => {
+      if (!size().known) return; // hidden again, it keeps its view
+      const id = revealed;
+      fit();
+      const node = scene.nodes.find((n) => n.id === id);
+      if (node) reveal(node);
+    });
+    sizeWatch.observe(svg);
+  };
+
   const fit = (): void => {
+    revealed = null;
     const { width, height } = size();
     const { minZoom, maxZoom } = limits();
     const showing = (box: Box | null, zooms: ZoomLimits): Transform => fitTransform(box, width, height, cfg('padding'), zooms);
@@ -364,8 +399,9 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     // Text that would need a smaller scale than there may be is left out, so that it pushes no node out: a part of it is shown.
     // For names that is also the scale that hides them; group titles are never hidden.
     const least = Math.max(minZoom, cfg('labelMinZoom'));
-    if (needs(withNames) < least) moveTo(showing(needs(withTitles) < minZoom ? scene.bounds : withTitles, upTo(Math.min(MAX_FIT_ZOOM, least))));
-    else moveTo(showing(withNames, upTo(MAX_FIT_ZOOM)));
+    if (needs(withNames) < least) setView(showing(needs(withTitles) < minZoom ? scene.bounds : withTitles, upTo(Math.min(MAX_FIT_ZOOM, least))));
+    else setView(showing(withNames, upTo(MAX_FIT_ZOOM)));
+    followSize();
   };
 
   const hitAt = (sx: number, sy: number): Hit => {
@@ -381,9 +417,11 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     opts.onSelect?.(snapshot());
   };
   const snapshot = (): ViewSelection => ({ nodes: [...selection.nodes], edges: [...selection.edges] });
+  /** Whether what was hit is still drawn: `onTap` may have changed the graph since. */
+  const isDrawn = ({ kind, id }: NonNullable<Hit>): boolean => (kind === 'node' ? circles.has(id) : kind === 'edge' ? scene.edges.some((e) => e.id === id) : scene.groups.some((g) => g.name === id));
   const select = (hit: Hit): void => {
     const mode = cfg('selectMode');
-    if (mode === 'none') return;
+    if (mode === 'none' || destroyed || (hit && !isDrawn(hit))) return;
     const kind = hit && hit.kind !== 'group' ? hit.kind : null;
     const next = { nodes: new Set(mode === 'multiple' ? selection.nodes : []), edges: new Set(mode === 'multiple' ? selection.edges : []) };
     if (kind && hit) {
@@ -392,6 +430,11 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       else set.add(hit.id);
     }
     changeSelection(next);
+  };
+  /** A tap, however it was made: the caller hears of it, then it selects. */
+  const answerTap = (hit: Hit, event: Event): void => {
+    opts.onTap?.(hit, event);
+    select(hit);
   };
 
   const detach = attachGestures(svg, {
@@ -408,8 +451,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       tapped = hit?.kind === 'node' ? hit.id : null;
       const { clientX: x, clientY: y } = event as PointerEvent;
       tappedPoint = { x, y };
-      opts.onTap?.(hit, event);
-      select(hit);
+      answerTap(hit, event);
     },
     onHover: (sx, sy) => {
       const hit = hitAt(sx, sy);
@@ -422,13 +464,14 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
 
   /** Pan the least that brings a node inside the padding. */
   const reveal = (node: SceneNode): void => {
+    revealed = node.id;
     const { width, height } = size();
     const margin = cfg('padding') + node.r * transform.k;
     const within = (at: number, extent: number): number => (at < margin ? margin - at : at > extent - margin ? extent - margin - at : 0);
     const dx = within(node.x * transform.k + transform.x, width);
     const dy = within(node.y * transform.k + transform.y, height);
     if (dx === 0 && dy === 0) return;
-    moveTo({ ...transform, x: transform.x + dx, y: transform.y + dy });
+    setView({ ...transform, x: transform.x + dx, y: transform.y + dy }); // not a view that the user has chosen: the focus also comes by itself, when a dialog opens
   };
 
   const zoomBy = (factor: number): void => {
@@ -443,16 +486,12 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     const direction = ARROWS[e.key];
     const step = { PageUp: -1, PageDown: 1 }[e.key];
     if (direction || step !== undefined || e.key === 'Home' || e.key === 'End') {
-      const order = readingOrder(scene);
+      const order = [...new Map(readingOrder(scene).map((n) => [n.id, n])).values()]; // each id once, or a step from a repeated one leads back to it
       const at = order.findIndex((n) => n.id === id);
       const next = direction ? nodeToward(scene, id, direction) : order[step !== undefined ? at + step : e.key === 'Home' ? 0 : order.length - 1];
       if (next) circles.get(next.id)?.focus({ preventScroll: true });
     } else if (e.key === 'Enter' || e.key === ' ') {
-      if (!e.repeat) {
-        const hit: Hit = { kind: 'node', id };
-        opts.onTap?.(hit, e);
-        select(hit);
-      }
+      if (!e.repeat) answerTap({ kind: 'node', id }, e);
     } else if (e.key === 'Escape') {
       if (selection.nodes.size + selection.edges.size === 0 || cfg('selectMode') === 'none') return; // leave it to a dialog around us
       select(null);
@@ -474,9 +513,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     const { clientX, clientY } = event as MouseEvent;
     const isThere = tappedPoint?.x === clientX && tappedPoint.y === clientY;
     if ((id === tapped || isThere) && Date.now() - tappedAt < cfg('tapMs')) return;
-    const hit: Hit = { kind: 'node', id };
-    opts.onTap?.(hit, event);
-    select(hit);
+    answerTap({ kind: 'node', id }, event);
   });
   const view: SvgGraphView = {
     element: svg,
@@ -485,6 +522,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       const graphChanged = nextGraph !== undefined && nextGraph !== current;
       if (nextGraph) current = nextGraph;
       if (nextOptions) {
+        if (cfg('autoFit') && nextOptions.autoFit === false) stopFollowing();
         opts = { ...opts, ...nextOptions };
         if (nextOptions.selected) selection = toSets(nextOptions.selected);
       }
@@ -499,6 +537,8 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       changeSelection(toSets(next));
     },
     destroy() {
+      destroyed = true;
+      stopFollowing();
       detach();
       svg.remove();
     },
