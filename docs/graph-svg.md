@@ -30,7 +30,7 @@ Dependencies: `@zodal/graph-core` (types) and `@zodal/graph-layout`. No dependen
 
 ## Data with holes
 
-A style hook or a position is read field by field: `undefined`, `null` and numbers that cannot be drawn leave the default, or the next source of a position. One incomplete record costs its own size or place, and the rest of the picture stays as it is: among nodes placed by their own `position`, one that has no usable one goes to the middle of the others. (A node with no `position` at all is something else: then the layout runs, for every node.)
+A style hook or a position is read field by field: `undefined`, `null` and numbers that cannot be drawn leave the default, or the next source of a position. One incomplete record costs its own size or place, and the rest of the picture stays as it is: among nodes placed by their own `position`, one that has no usable one goes below the others, where it covers none of them. (A node with no `position` at all is something else: then the layout runs, for every node.)
 
 ## Not in this slice
 

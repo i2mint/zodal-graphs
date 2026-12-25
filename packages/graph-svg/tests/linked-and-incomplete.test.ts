@@ -99,18 +99,26 @@ describe('a node with a hole in its data', () => {
 });
 
 describe('a limit or a speed that is no number', () => {
-  it('leaves the view where it was', () => {
-    const view = mount(demoGraph(), { wheelSpeed: NaN });
-    const before = view.getTransform();
-    const wheel = (): boolean => view.element.dispatchEvent(Object.assign(new Event('wheel', { cancelable: true }), { clientX: 9, clientY: 9, deltaY: -10 }));
-    wheel();
-    expect(view.getTransform()).toEqual(before);
-    view.update(undefined, { wheelSpeed: undefined, minZoom: NaN });
-    wheel();
-    expect(view.getTransform()).toEqual(before);
-    view.update(undefined, { minZoom: undefined });
-    wheel();
-    expect(view.getTransform().k).toBeGreaterThan(before.k);
+  it('is the default one', () => {
+    const played = (options: SvgGraphOptions) => {
+      const view = mount(demoGraph(), options);
+      const seen = [view.getTransform()];
+      view.element.dispatchEvent(Object.assign(new Event('wheel', { cancelable: true }), { clientX: 9, clientY: 9, deltaY: -10 }));
+      seen.push(view.getTransform());
+      view.element.querySelector<SVGElement>('circle[data-node="a"]')!.focus();
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true }));
+      return [...seen, view.getTransform()];
+    };
+    const usual = played({});
+    expect(usual[2]!.k).toBeGreaterThan(usual[1]!.k);
+    for (const key of ['minZoom', 'maxZoom', 'padding', 'wheelSpeed', 'labelMinZoom'] as const) expect([key, played({ [key]: NaN })]).toEqual([key, usual]);
+  });
+
+  it('a transform that cannot be drawn is refused, however it comes about', () => {
+    const view = mount(demoGraph());
+    view.setTransform({ k: Number.MIN_VALUE, x: 0, y: 0 });
+    view.element.dispatchEvent(Object.assign(new Event('wheel', { cancelable: true }), { clientX: 9, clientY: 9, deltaY: -10 }));
+    expect(Object.values(view.getTransform()).every(Number.isFinite)).toBe(true);
   });
 });
 
@@ -133,12 +141,23 @@ describe('a position with a hole in it', () => {
     expect(placed({ layout }, hinted)).toEqual({ a: [1, 2], b: [7, 8], c: [0, 0] });
   });
 
-  it('one bad hint among hints goes to the middle of the others, which stay', () => {
-    const hints = (b: unknown) => graphOf([{ id: 'a', position: { x: 5000, y: 1 } }, { id: 'b', position: b }, { id: 'c', position: { x: 5010, y: 3 } }], [['a', 'b'], ['b', 'c']]);
-    expect(placed({}, hints({ x: NaN, y: 2 }))).toEqual({ a: [5000, 1], b: [5005, 2], c: [5010, 3] });
+  const hints = (b: unknown) => graphOf([{ id: 'a', position: { x: 5000, y: 1 } }, { id: 'b', position: b }, { id: 'c', position: { x: 5010, y: 3 } }], [['a', 'b'], ['b', 'c']]);
+
+  it('bad hints among hints go below the others, which stay, and cover none', () => {
+    expect(placed({}, hints({ x: NaN, y: 2 }))).toEqual({ a: [5000, 1], b: [5000, 83], c: [5010, 3] });
     expect(placed({ positions: { b: { x: 8, y: 9 } } }, hints({ x: NaN, y: 2 })).b).toEqual([8, 9]);
+    // below where the others are drawn, which is where the caller has put them
+    expect(placed({ positions: { a: { x: 0, y: 700 }, c: { x: 60, y: 0 } } }, hints({}))).toEqual({ a: [0, 700], b: [0, 780], c: [60, 0] });
+    const five = graphOf([{ id: 'good', position: { x: 10, y: 10 } }, ...['p', 'q', 'r', 's', 't'].map((id) => ({ id, position: {} }))]);
+    expect(placed({}, five)).toEqual({ good: [10, 10], p: [10, 90], q: [90, 90], r: [170, 90], s: [10, 170], t: [90, 170] });
     const none = graphOf([{ id: 'a', position: { x: NaN, y: 0 } }, { id: 'b', position: {} }]);
     expect(placed({}, none)).toEqual(placed({}, graphOf(['a', 'b']))); // nothing to go by: the layout runs
+  });
+
+  it('the layout runs when it is asked for, or when a node has no hint at all', () => {
+    const laidOut = placed({});
+    expect(placed({ layout: { algorithm: 'hierarchical' } }, hints({ x: 1, y: 2 }))).toEqual(laidOut);
+    for (const none of [undefined, null]) expect(placed({}, hints(none))).toEqual(laidOut);
   });
 
   it('a node may be called like something every object has', () => {
@@ -213,6 +232,12 @@ describe('the fit counts the names', () => {
       const { k, x } = view.getTransform();
       expect(k).toBe(0.5);
       expect(((scene.nodes[0]!.x + scene.nodes[2]!.x) / 2) * k + x).toBeCloseTo(400);
+    }
+    // also where the graph may not be smaller than that: no node is pushed out for a name
+    for (const minZoom of [0.5, 0.6, 1]) {
+      const { scene, ...view } = mount(chain(sentence.repeat(5), 'b', 'c', 'd'), { ...LR, minZoom });
+      const { k, x } = view.getTransform();
+      expect([k, Math.round(((scene.nodes[0]!.x + scene.nodes[3]!.x) / 2) * k + x)]).toEqual([minZoom, 400]);
     }
     // names that are not shown at the zoom of the fit take no room
     expect(mount(chain('Customer accounts service', 'b', 'c'), { ...LR, labelMinZoom: 5 }).getTransform().k).toBeCloseTo(bare);

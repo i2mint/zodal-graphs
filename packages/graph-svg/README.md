@@ -43,7 +43,7 @@ The file is `dist/zodal-graph-svg.iife.js` (about 20 kB, minified, the layouts i
 | Style | A colour per node `type`; override per node and edge with `nodeStyle` / `edgeStyle`, where a missing value or a `NaN` size leaves the default (`label: ''` is no label); selection and dashed edges built in |
 | Layouts | Those of `@zodal/graph-layout`: layered, force, radial, swimlane, circular, preset. With `groupBy`, the layered and force layouts keep each group's nodes together |
 | Scale | One DOM element per node and edge: interaction stays quick to about 800 nodes (`svgCapabilities`), but readability is the limit sooner (a fitted 600-node graph has nodes under a pixel wide: group, filter or zoom). For more, use `@zodal/graph-sigma` |
-| Positions | `positions` from the caller win, then the layout; with no `layout` option and a `position` on every node, those hints are used. A position that is not two finite numbers counts as not given; among hints, that node goes to the middle of the others |
+| Positions | `positions` from the caller win, then the layout; with no `layout` option and a `position` on every node, those hints are used. A position that is not two finite numbers counts as not given; among hints, that node goes below the others |
 | Not yet | Ports, editing, overlay styling from `@zodal/graph-compute` (use `nodeStyle`), a registry entry for `@zodal/graph-ui` |
 
 `@zodal/graph-svg/headless` has the DOM-free half: `buildScene` (the graph, positions and style as plain shapes), the view transform (`zoomAt`, `fitTransform`, ...) and `hitTest`. A canvas or a server-side renderer can draw the same scene. Design notes: [`docs/graph-svg.md`](../../docs/graph-svg.md).

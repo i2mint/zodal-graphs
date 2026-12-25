@@ -20,7 +20,7 @@ import { hitTest, type Hit } from './hit.js';
 import { boundsWithText, labelAt, titleAt, TEXT_SIZE } from './label.js';
 import { allLinks, describeNode, nodeToward, readingOrder, type Direction, type NodeLinks } from './navigate.js';
 import { buildScene, type Scene, type SceneEdge, type SceneNode, type SceneOptions } from './scene.js';
-import { fitTransform, isUsable, toGraph, zoomAt, IDENTITY, type Box, type Transform } from './transform.js';
+import { fitTransform, isUsable, toGraph, zoomAt, IDENTITY, type Box, type Transform, type ZoomLimits } from './transform.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -157,7 +157,8 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   let selection = toSets(options.selected);
   let transform: Transform = IDENTITY;
   let hovered: string | null = null;
-  const cfg = <K extends keyof typeof DEFAULTS>(key: K): (typeof DEFAULTS)[K] => (opts[key] ?? DEFAULTS[key]) as (typeof DEFAULTS)[K];
+  /** An option, or its default where it is not given (`NaN` counts as not given). */
+  const cfg = <K extends keyof typeof DEFAULTS>(key: K): (typeof DEFAULTS)[K] => (Number.isNaN(opts[key]) ? DEFAULTS[key] : (opts[key] ?? DEFAULTS[key])) as (typeof DEFAULTS)[K];
 
   const svg = el('svg', { width: '100%', height: '100%' });
   svg.style.touchAction = 'none'; // the gestures are ours, not the browser's
@@ -355,11 +356,14 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
   const fit = (): void => {
     const { width, height } = size();
     const { minZoom, maxZoom } = limits();
-    const showing = (box: Box | null, most = MAX_FIT_ZOOM): Transform => fitTransform(box, width, height, cfg('padding'), { minZoom, maxZoom: Math.max(minZoom, Math.min(maxZoom, MAX_FIT_ZOOM, most)) });
-    let t = showing(boundsWithText(scene));
-    // Names never shrink the graph to where they are hidden: they need no room there, and ones too long for the picture are shown in part.
-    if (t.k < cfg('labelMinZoom')) t = showing(boundsWithText(scene, false), cfg('labelMinZoom'));
-    moveTo(t);
+    const showing = (box: Box | null, zooms: ZoomLimits): Transform => fitTransform(box, width, height, cfg('padding'), zooms);
+    const upTo = (most: number): ZoomLimits => ({ minZoom, maxZoom: Math.max(minZoom, Math.min(maxZoom, most)) });
+    const withNames = boundsWithText(scene);
+    // Names never shrink the graph to where they are hidden, or further than it may be: they need no room there, and of ones
+    // too long for the picture a part is shown, the shapes in the middle.
+    const least = Math.max(minZoom, cfg('labelMinZoom'));
+    const areTooLong = showing(withNames, { minZoom: Number.MIN_VALUE, maxZoom: Infinity }).k < least;
+    moveTo(areTooLong ? showing(boundsWithText(scene, false), upTo(Math.min(MAX_FIT_ZOOM, least))) : showing(withNames, upTo(MAX_FIT_ZOOM)));
   };
 
   const hitAt = (sx: number, sy: number): Hit => {

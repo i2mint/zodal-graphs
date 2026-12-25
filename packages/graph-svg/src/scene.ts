@@ -109,6 +109,8 @@ export const DEFAULT_PALETTE: readonly string[] = ['#4c78a8', '#f58518', '#54a24
 const DEFAULT_NODE_RADIUS = 14;
 const DEFAULT_EDGE_GAP = 18;
 const GROUP_PADDING = 22;
+/** How far apart, and below the others, nodes go whose own position cannot be used. */
+const STRAY_GAP = 80;
 const DEFAULT_GROUP_FILL = 'rgba(120, 120, 140, 0.08)';
 const DEFAULT_GROUP_STROKE = 'rgba(120, 120, 140, 0.45)';
 const DEFAULT_EDGE_STROKE = '#868e96';
@@ -129,16 +131,21 @@ const usable = (p: Position | null | undefined): Position | undefined => (Number
  * Positions for every node: the caller's `positions`, then the layout's, then the node's own `position` hint, else the origin.
  * With no `layout` option and a `position` on every node, the nodes' hints are used and no layout runs.
  * A position with a coordinate that is not a finite number counts as not given, wherever it comes from; among hints,
- * such a node goes to the middle of the others, which stay where they are.
+ * such nodes go below all the others, which stay where they are.
  */
 export function placeNodes(graph: CanonicalGraph, options: SceneOptions = {}): Positions {
   // an id may be `constructor`, which every object inherits: what is found there has no coordinates, so `usable` turns it down
   const given = (node: GraphNode): Position | undefined => usable(options.positions?.[String(node.id)]);
-  const hints = graph.nodes.flatMap((n) => usable(n.position) ?? []);
-  if (!options.layout && hints.length > 0 && graph.nodes.every((n) => n.position)) {
-    const mean = (values: number[]): number => values.reduce((sum, v) => sum + v / values.length, 0);
-    const middle = { x: mean(hints.map((p) => p.x)), y: mean(hints.map((p) => p.y)) };
-    return Object.fromEntries(graph.nodes.map((n) => [String(n.id), given(n) ?? usable(n.position) ?? middle]));
+  if (!options.layout && graph.nodes.every((n) => n.position) && graph.nodes.some((n) => usable(n.position))) {
+    const placed = graph.nodes.map((n) => given(n) ?? usable(n.position));
+    const box = boundsOf(placed.flatMap((p) => p ?? []))!;
+    const columns = Math.ceil(Math.sqrt(placed.filter((p) => !p).length));
+    let strays = 0;
+    const below = (): Position => {
+      const i = strays++;
+      return { x: box.minX + (i % columns) * STRAY_GAP, y: box.maxY + (1 + Math.floor(i / columns)) * STRAY_GAP };
+    };
+    return Object.fromEntries(graph.nodes.map((n, i) => [String(n.id), placed[i] ?? below()]));
   }
   const { groupBy } = options;
   const byId = groupBy && new Map(graph.nodes.map((n) => [String(n.id), n]));
