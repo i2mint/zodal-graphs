@@ -109,7 +109,7 @@ export const DEFAULT_PALETTE: readonly string[] = ['#4c78a8', '#f58518', '#54a24
 const DEFAULT_NODE_RADIUS = 14;
 const DEFAULT_EDGE_GAP = 18;
 const GROUP_PADDING = 22;
-/** How far apart, and below the others, nodes go whose own position cannot be used. */
+/** How far apart, and below the lowest of the others, nodes go whose own position cannot be used: clear of nodes of an ordinary size. */
 const STRAY_GAP = 80;
 const DEFAULT_GROUP_FILL = 'rgba(120, 120, 140, 0.08)';
 const DEFAULT_GROUP_STROKE = 'rgba(120, 120, 140, 0.45)';
@@ -129,7 +129,7 @@ const usable = (p: Position | null | undefined): Position | undefined => (Number
 
 /**
  * Positions for every node: the caller's `positions`, then the layout's, then the node's own `position` hint, else the origin.
- * With no `layout` option and a `position` on every node, the nodes' hints are used and no layout runs.
+ * With no `layout` option and a `position` on every node, the nodes' hints are used and no layout runs, unless none of them is usable.
  * A position with a coordinate that is not a finite number counts as not given, wherever it comes from; among hints,
  * such nodes go below all the others, which stay where they are.
  */

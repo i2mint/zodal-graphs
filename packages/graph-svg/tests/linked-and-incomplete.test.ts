@@ -215,6 +215,14 @@ describe('the fit counts the names', () => {
     }
   });
 
+  it('a group title too long for the least zoom pushes no node out', () => {
+    for (const [minZoom, length] of [[1, 200], [0.5, 400]] as const) {
+      const { scene, ...view } = mount(chain('a', 'b', 'c'), { groupBy: () => 'x'.repeat(length), minZoom });
+      const { k, x } = view.getTransform();
+      expect([scene.nodes.map((n) => Math.round(n.x * k + x)), k]).toEqual([[400, 400, 400], minZoom === 1 ? 1 : 0.5]);
+    }
+  });
+
   it('a small graph is not blown up: at most 1.5 times its size, unless the zoom limits say otherwise', () => {
     const one = graphOf(['a']);
     const zoom = (options: SvgGraphOptions): number => mount(one, options).getTransform().k;
@@ -239,6 +247,8 @@ describe('the fit counts the names', () => {
       const { k, x } = view.getTransform();
       expect([k, Math.round(((scene.nodes[0]!.x + scene.nodes[3]!.x) / 2) * k + x)]).toEqual([minZoom, 400]);
     }
+    const between = mount(chain('x'.repeat(150), 'b', 'c', 'd'), { ...LR, minZoom: 1 }); // whole at a zoom between 0.5 and 1
+    expect((between.scene.nodes[0]!.x + between.scene.nodes[3]!.x) / 2 + between.getTransform().x).toBeCloseTo(400);
     // names that are not shown at the zoom of the fit take no room
     expect(mount(chain('Customer accounts service', 'b', 'c'), { ...LR, labelMinZoom: 5 }).getTransform().k).toBeCloseTo(bare);
     const wide = (name: string) => mount(chain(...Array.from({ length: 40 }, () => name)), LR).getTransform().k;

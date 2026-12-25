@@ -26,11 +26,11 @@ Dependencies: `@zodal/graph-core` (types) and `@zodal/graph-layout`. No dependen
 
 ## The fit
 
-`fit` shows the shapes and the text. `label.ts` (pure) has the place of the names and estimates their width from the number of characters: measuring them needs a page that is laid out, which a hidden tab or a server does not have. Names count only as far as `labelMinZoom`, the zoom that hides them: one very long name does not shrink the graph to nothing, and is shown in part instead. Group titles are always drawn, so they always count. The scale a fit chooses stops at 1.5, apart from `maxZoom`, which is the user's limit. `Scene.bounds` stays the box of the shapes alone.
+`fit` shows the shapes and the text. `label.ts` (pure) has the place of the names and estimates their width from the number of characters: measuring them needs a page that is laid out, which a hidden tab or a server does not have. Names count only as far as `labelMinZoom`, the zoom that hides them: one very long name does not shrink the graph to nothing, and is shown in part instead. Group titles are drawn at every zoom, so they count as far as `minZoom`: a very long one can shrink the graph until the names are hidden. The scale a fit chooses stops at 1.5, apart from `maxZoom`, which is the user's limit. `Scene.bounds` stays the box of the shapes alone.
 
 ## Data with holes
 
-A style hook or a position is read field by field: `undefined`, `null` and numbers that cannot be drawn leave the default, or the next source of a position. One incomplete record costs its own size or place, and the rest of the picture stays as it is: among nodes placed by their own `position`, one that has no usable one goes below the others, where it covers none of them. (A node with no `position` at all is something else: then the layout runs, for every node.)
+A style hook or a position is read field by field: `undefined`, `null` and numbers that cannot be drawn leave the default, or the next source of a position. One incomplete record costs its own size or place, and the rest of the picture stays as it is: among nodes placed by their own `position`, one that has no usable one goes below the others, clear of nodes of an ordinary size. (A node with no `position` at all is something else: then the layout runs, for every node.)
 
 ## Not in this slice
 

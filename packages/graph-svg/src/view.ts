@@ -358,12 +358,14 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     const { minZoom, maxZoom } = limits();
     const showing = (box: Box | null, zooms: ZoomLimits): Transform => fitTransform(box, width, height, cfg('padding'), zooms);
     const upTo = (most: number): ZoomLimits => ({ minZoom, maxZoom: Math.max(minZoom, Math.min(maxZoom, most)) });
+    const needs = (box: Box | null): number => showing(box, { minZoom: Number.MIN_VALUE, maxZoom: Infinity }).k;
     const withNames = boundsWithText(scene);
-    // Names never shrink the graph to where they are hidden, or further than it may be: they need no room there, and of ones
-    // too long for the picture a part is shown, the shapes in the middle.
+    const withTitles = boundsWithText(scene, false);
+    // Text that would need a smaller scale than there may be is left out, so that it pushes no node out: a part of it is shown.
+    // For names that is also the scale that hides them; group titles are never hidden.
     const least = Math.max(minZoom, cfg('labelMinZoom'));
-    const areTooLong = showing(withNames, { minZoom: Number.MIN_VALUE, maxZoom: Infinity }).k < least;
-    moveTo(areTooLong ? showing(boundsWithText(scene, false), upTo(Math.min(MAX_FIT_ZOOM, least))) : showing(withNames, upTo(MAX_FIT_ZOOM)));
+    if (needs(withNames) < least) moveTo(showing(needs(withTitles) < minZoom ? scene.bounds : withTitles, upTo(Math.min(MAX_FIT_ZOOM, least))));
+    else moveTo(showing(withNames, upTo(MAX_FIT_ZOOM)));
   };
 
   const hitAt = (sx: number, sy: number): Hit => {
