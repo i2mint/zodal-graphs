@@ -204,7 +204,7 @@ describe('force layout', () => {
     }
   });
 
-  it('stays compact when the graph is dense, one group is big or the engine puts everything in one place', () => {
+  describe('stays compact', () => {
     let seed = 1;
     const below = (k: number) => (seed = (seed * 48271) % 2147483647) % k;
     const random = (nodes: number, edges: number): CanonicalGraph => ({
@@ -215,11 +215,23 @@ describe('force layout', () => {
       const range = (of: number[]) => Math.max(...of) - Math.min(...of);
       return Math.max(range(at.map((q) => q.x)), range(at.map((q) => q.y))) / (80 * Math.sqrt(at.length)); // 1: a square with a node every 80
     };
-    const bigGroup = (id: string) => (Number(id.slice(1)) < 200 ? 'big' : null);
-    expect(spread(random(1000, 10000))).toBeLessThan(5);
-    expect(spread(random(700, 2000), { groupBy: bigGroup })).toBeLessThan(5);
-    const heap = (g: CanonicalGraph) => Object.fromEntries(g.nodes.map((x) => [x.id, { x: 0, y: 0 }]));
-    expect(spread(random(300, 300), { groupBy: (id: string) => `g${id}`, force: heap })).toBeLessThan(8);
+    // Made here, in this order, so that each is the same graph whichever tests run. One layout per test: the first two are
+    // the slowest of the package, and a busy CI runner takes ten times as long as a desk machine.
+    const [dense, withBigGroup, sparse] = [random(1000, 10000), random(700, 2000), random(300, 300)];
+
+    it('when the graph is dense', () => {
+      expect(spread(dense)).toBeLessThan(5);
+    });
+
+    it('when one group is big', () => {
+      const bigGroup = (id: string) => (Number(id.slice(1)) < 200 ? 'big' : null);
+      expect(spread(withBigGroup, { groupBy: bigGroup })).toBeLessThan(5);
+    });
+
+    it('when the engine puts everything in one place', () => {
+      const heap = (g: CanonicalGraph) => Object.fromEntries(g.nodes.map((x) => [x.id, { x: 0, y: 0 }]));
+      expect(spread(sparse, { groupBy: (id: string) => `g${id}`, force: heap })).toBeLessThan(8);
+    });
   });
 
   it('a few blocks nearly on a line do not fly apart', () => {
