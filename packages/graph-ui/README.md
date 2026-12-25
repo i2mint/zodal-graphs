@@ -69,9 +69,11 @@ import { SigmaView } from '@zodal/graph-sigma';
 
 const view = createGraphViewStore({ capabilities: graphDef.getCapabilities() });
 
-<GraphTable graph={graph} view={view} />    {/* checkbox column = the shared selection; filtered rows dim/hide */}
-<TimelineView graph={graph} view={view} />  {/* brushing sets the 'timeline' filter; clearing removes it */}
-<SigmaView graph={graph} view={view} />     {/* click/shift-click select, hover; draws linkedOverlays */}
+<>
+  <GraphTable graph={graph} view={view} />    {/* checkbox column = the shared selection; filtered rows dim/hide */}
+  <TimelineView graph={graph} view={view} />  {/* brushing sets the 'timeline' filter; clearing removes it */}
+  <SigmaView graph={graph} view={view} />     {/* click/shift-click select, hover; draws linkedOverlays */}
+</>
 ```
 
 `<GraphMatrix view>` and graph-react-flow's `<GraphFlowView view>` take the same prop. In your own

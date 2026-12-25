@@ -12,30 +12,42 @@ goal" decision.
 ## Install
 
 ```bash
-pnpm add @zodal/graph-runtime
+pnpm add @zodal/graph-runtime @zodal/graph-core
 ```
-
-`@zodal/graph-core` comes transitively.
 
 ## Use
 
 ```ts
+import { edgeId, nodeId, type CanonicalGraph, type FuncRefResolver } from '@zodal/graph-core';
 import { run, runSteps, recompute } from '@zodal/graph-runtime';
+
+// Two nodes that add one, the second to what the first gives.
+const graph: CanonicalGraph = {
+  directed: true,
+  multigraph: false,
+  graph: {},
+  nodes: [
+    { id: nodeId('a'), kind: 'func', funcRef: { ref: 'inc', lang: 'ts' }, ports: [{ port: 'x', direction: 'in' }, { port: 'out', direction: 'out' }] },
+    { id: nodeId('b'), kind: 'func', funcRef: { ref: 'inc', lang: 'ts' }, ports: [{ port: 'x', direction: 'in' }, { port: 'out', direction: 'out' }] },
+  ],
+  edges: [{ id: edgeId('e1'), source: nodeId('a'), sourcePort: 'out', target: nodeId('b'), targetPort: 'x' }],
+};
 
 // A resolver maps each node's funcRef to a callable. The callable receives one object of inputs
 // keyed by parameter name and returns the value (one out-port) or { [outPort]: value } (several).
-const resolver = (fr) => ({ source5: () => 5, inc: ({ x }) => x + 1 }[fr.ref]);
+const functions: Record<string, (inputs: any) => unknown> = { inc: ({ x }) => x + 1 };
+const resolver: FuncRefResolver = (fr) => functions[fr.ref]!;
 
-const { scope } = await run(graph, { resolver, onValue: (e) => console.log(e) });
-// scope: nodeId → { outPort → value }
+const result = await run(graph, { resolver, inputs: { a: { x: 5 } }, onValue: (e) => console.log(e) });
+console.log(result.scope); // nodeId → { outPort → value }: { a: { out: 6 }, b: { out: 7 } }
 
-for await (const step of runSteps(graph, { resolver })) {
-  // step: { node, outputs, index } — watch values flow / step through execution
+for await (const step of runSteps(graph, { resolver, inputs: { a: { x: 5 } } })) {
+  console.log(step); // { node, outputs, index }: watch values flow, step through the execution
 }
 
-// Re-run ONLY the nodes downstream of a change:
-const next = await recompute(graph, { resolver, inputs: { in: { v: 20 } } }, scope, ['in']);
-// next.recomputed → the re-executed nodes (the changed set + its descendants)
+// Re-run ONLY the nodes downstream of a change, from the whole result of the run before:
+const next = await recompute(graph, { resolver, inputs: { a: { x: 20 } } }, result, ['a']);
+console.log(next.recomputed); // the nodes that ran again (the changed ones and their descendants): ['a', 'b']
 ```
 
 Seed input ports with no incoming edge via `inputs: { nodeId: { inPort: value } }`. `var` nodes pass
