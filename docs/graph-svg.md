@@ -24,6 +24,14 @@ Dependencies: `@zodal/graph-core` (types) and `@zodal/graph-layout`. No dependen
 
 `curve.ts` (pure) gives an edge its course: two ends and the control points between them, none for a straight line, one for a bow, two for a loop. Edges between the same two nodes are counted together whatever their direction, so `a → b` and `b → a` part too, and are spread evenly around the straight line: with an odd number one stays straight. The gap (`edgeGap`) shrinks when many edges join two near nodes, so a bundle is never wider than the nodes are apart. The hit test and the bounds read the same course as a polyline, so an edge is tapped where it is drawn, and `fit` keeps it in view. A node wins over an edge within the finger's reach of its rim, so on a graph zoomed far out a small loop can only be tapped after zooming in.
 
+## The fit
+
+`fit` shows the shapes and the text. `label.ts` (pure) has the place of the names and estimates their width from the number of characters: measuring them needs a page that is laid out, which a hidden tab or a server does not have. Where the names would only fit at a zoom that hides them (`labelMinZoom`), they are left out of the fit, so one very long name does not shrink the graph to nothing. The scale a fit chooses stops at 1.5, apart from `maxZoom`, which is the user's limit. `Scene.bounds` stays the box of the shapes alone.
+
+## Data with holes
+
+A style hook or a position is read field by field: `undefined`, `null` and numbers that cannot be drawn leave the default, or the next source of a position. One incomplete record costs its own size or place, never the view transform of the whole picture.
+
 ## Not in this slice
 
 - **Crossing reduction** in the layered layout (`hierarchical`, `dagre` and `elk` map to one pass that keeps declaration order within a rank), and groups within groups. With `groupBy`, the layered and force layouts place each group on its own and then the groups as boxes; `radial`, `swimlane` and `circular` ignore groups, so there a group's box can cover other nodes.

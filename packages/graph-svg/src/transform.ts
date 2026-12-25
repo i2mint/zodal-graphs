@@ -29,6 +29,9 @@ export const IDENTITY: Transform = { k: 1, x: 0, y: 0 };
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
+/** Whether a view can be drawn with it: once a coordinate is not a number, no pan or zoom makes it one again. */
+export const isUsable = ({ k, x, y }: Transform): boolean => Number.isFinite(k) && k > 0 && Number.isFinite(x) && Number.isFinite(y);
+
 /** Graph point under a screen point. */
 export const toGraph = (t: Transform, sx: number, sy: number): { x: number; y: number } => ({ x: (sx - t.x) / t.k, y: (sy - t.y) / t.k });
 
@@ -56,13 +59,14 @@ export function boundsOf(points: Iterable<{ x: number; y: number; r?: number }>)
   return box;
 }
 
-/** The transform that shows `box` whole and centred in a `width` x `height` surface, inside `padding`. */
+/** The transform that shows `box` whole and centred in a `width` x `height` surface, inside `padding`; `IDENTITY` when there is no such transform (no box, or a number in it that is not finite). */
 export function fitTransform(box: Box | null, width: number, height: number, padding: number, limits: ZoomLimits): Transform {
-  if (!box || width <= 0 || height <= 0) return IDENTITY;
+  if (!box || !(width > 0 && height > 0)) return IDENTITY;
   const w = Math.max(box.maxX - box.minX, 1);
   const h = Math.max(box.maxY - box.minY, 1);
   const k = clamp(Math.min((width - 2 * padding) / w, (height - 2 * padding) / h), limits.minZoom, limits.maxZoom);
   const cx = (box.minX + box.maxX) / 2;
   const cy = (box.minY + box.maxY) / 2;
-  return { k, x: width / 2 - cx * k, y: height / 2 - cy * k };
+  const t = { k, x: width / 2 - cx * k, y: height / 2 - cy * k };
+  return isUsable(t) ? t : IDENTITY;
 }

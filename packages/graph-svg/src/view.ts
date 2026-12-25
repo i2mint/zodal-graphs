@@ -17,9 +17,10 @@ import type { CanonicalGraph } from '@zodal/graph-core';
 import { attachGestures } from './gestures.js';
 import { stopShort, type Point } from './curve.js';
 import { hitTest, type Hit } from './hit.js';
+import { boundsWithText, labelAt, titleAt, TEXT_SIZE } from './label.js';
 import { allLinks, describeNode, nodeToward, readingOrder, type Direction, type NodeLinks } from './navigate.js';
 import { buildScene, type Scene, type SceneEdge, type SceneNode, type SceneOptions } from './scene.js';
-import { fitTransform, toGraph, zoomAt, IDENTITY, type Transform } from './transform.js';
+import { fitTransform, isUsable, toGraph, zoomAt, IDENTITY, type Box, type Transform } from './transform.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -36,14 +37,14 @@ export interface SvgGraphOptions extends SceneOptions {
   onHover?: (hit: Hit) => void;
   /** Tapping a node toggles it in the selection (`'single'`: it replaces it). Default `'single'`; `'none'` leaves selection to the caller. */
   selectMode?: 'single' | 'multiple' | 'none';
-  /** Called whenever the selection changes. */
+  /** Called whenever the selection changes, by a tap, a key or `setSelection`. Not when it stays the same, so two views may pass theirs on to each other. */
   onSelect?: (selection: ViewSelection) => void;
   /** Zoom limits. */
   minZoom?: number;
   maxZoom?: number;
   /** Space around the graph when fitted, in px. */
   padding?: number;
-  /** Fit the graph into view on creation and whenever the graph changes. Default `true`. */
+  /** Fit the graph into view (see `fit`) on creation and whenever the graph changes. Default `true`. */
   autoFit?: boolean;
   /** Extra reach of a tap in px (a finger is wide). */
   touchRadius?: number;
@@ -73,9 +74,13 @@ export interface SvgGraphView {
   update(graph?: CanonicalGraph, options?: Partial<SvgGraphOptions>): void;
   getTransform(): Transform;
   setTransform(t: Transform): void;
-  /** Fit the whole graph into the view. */
+  /**
+   * Fit the whole graph into the view, with its names where the zoom shows them (their width is estimated), and at most
+   * at 1.5 times its size: a small graph is not blown up. Zooming in further, up to `maxZoom`, is the user's.
+   */
   fit(): void;
   getSelection(): ViewSelection;
+  /** Select exactly these, and tell `onSelect` if that is a change. An id that is not in the graph is kept. */
   setSelection(selection: { nodes?: Iterable<string>; edges?: Iterable<string> }): void;
   destroy(): void;
 }
@@ -93,6 +98,9 @@ const DEFAULTS = {
   labelMinZoom: 0.5,
   keyboard: true,
 } as const;
+
+/** The largest scale a fit chooses. */
+const MAX_FIT_ZOOM = 1.5;
 
 const ARROWS: Record<string, Direction> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 /** How much one press of `+` or `-` zooms. */
@@ -128,6 +136,12 @@ function headPoints(base: Point, tip: Point): string {
   return `${tip.x},${tip.y} ${base.x - dy},${base.y + dx} ${base.x + dy},${base.y - dx}`;
 }
 
+interface Selection {
+  nodes: Set<string>;
+  edges: Set<string>;
+}
+const sameIds = (a: Set<string>, b: Set<string>): boolean => a.size === b.size && [...a].every((id) => b.has(id));
+
 export function createSvgGraph(container: Element, graph: CanonicalGraph, options: SvgGraphOptions = {}): SvgGraphView {
   const doc = options.document ?? container.ownerDocument;
   const el = <K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] => {
@@ -138,7 +152,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
 
   let current = graph;
   let opts: SvgGraphOptions = { ...options };
-  const toSets = (x: { nodes?: Iterable<string>; edges?: Iterable<string> } | undefined): { nodes: Set<string>; edges: Set<string> } => ({ nodes: new Set([...(x?.nodes ?? [])].map(String)), edges: new Set([...(x?.edges ?? [])].map(String)) });
+  const toSets = (x: { nodes?: Iterable<string>; edges?: Iterable<string> } | undefined): Selection => ({ nodes: new Set([...(x?.nodes ?? [])].map(String)), edges: new Set([...(x?.edges ?? [])].map(String)) });
   let selection = toSets(options.selected);
   let transform: Transform = IDENTITY;
   let hovered: string | null = null;
@@ -278,7 +292,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     for (const g of scene.groups) {
       const { minX, minY, maxX, maxY } = g.box;
       const rect = el('rect', { x: minX, y: minY, width: maxX - minX, height: maxY - minY, rx: 14, fill: g.fill, stroke: g.stroke, 'data-group': g.name });
-      const title = el('text', { x: minX + 10, y: minY + 16, 'font-size': 12, fill: g.stroke, 'pointer-events': 'none' });
+      const title = el('text', { ...titleAt(g), 'font-size': TEXT_SIZE, fill: g.stroke, 'pointer-events': 'none' });
       title.textContent = g.name;
       gGroups.append(rect, title);
     }
@@ -299,7 +313,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       circles.set(n.id, circle);
       gNodes.appendChild(circle);
       if (n.label) {
-        const text = el('text', { x: n.x, y: n.y + n.r + 13, 'text-anchor': 'middle', 'font-size': 12, fill: 'currentColor', opacity: n.opacity });
+        const text = el('text', { ...labelAt(n), 'text-anchor': 'middle', 'font-size': TEXT_SIZE, fill: 'currentColor', opacity: n.opacity });
         text.textContent = n.label;
         gLabels.appendChild(text);
       }
@@ -332,7 +346,11 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
 
   const fit = (): void => {
     const { width, height } = size();
-    transform = fitTransform(scene.bounds, width, height, cfg('padding'), limits());
+    const { minZoom, maxZoom } = limits();
+    const showing = (box: Box | null): Transform => fitTransform(box, width, height, cfg('padding'), { minZoom, maxZoom: Math.max(minZoom, Math.min(maxZoom, MAX_FIT_ZOOM)) });
+    transform = showing(boundsWithText(scene));
+    // so small that the names are not shown: they need no room
+    if (transform.k < cfg('labelMinZoom')) transform = showing(scene.bounds);
     applyTransform();
   };
 
@@ -341,8 +359,14 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     return hitTest(scene, g.x, g.y, cfg('touchRadius') / transform.k);
   };
 
+  /** Make `next` the selection, redraw and tell the caller; nothing when it is the selection already. */
+  const changeSelection = (next: Selection): void => {
+    if (sameIds(next.nodes, selection.nodes) && sameIds(next.edges, selection.edges)) return;
+    selection = next;
+    rebuild();
+    opts.onSelect?.(snapshot());
+  };
   const snapshot = (): ViewSelection => ({ nodes: [...selection.nodes], edges: [...selection.edges] });
-  const emitSelection = (): void => opts.onSelect?.(snapshot());
   const select = (hit: Hit): void => {
     const mode = cfg('selectMode');
     if (mode === 'none') return;
@@ -353,11 +377,7 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
       if (mode === 'multiple' && set.has(hit.id)) set.delete(hit.id);
       else set.add(hit.id);
     }
-    const same = (a: Set<string>, b: Set<string>): boolean => a.size === b.size && [...a].every((x) => b.has(x));
-    if (same(next.nodes, selection.nodes) && same(next.edges, selection.edges)) return;
-    selection = next;
-    rebuild();
-    emitSelection();
+    changeSelection(next);
   };
 
   const detach = attachGestures(svg, {
@@ -460,16 +480,14 @@ export function createSvgGraph(container: Element, graph: CanonicalGraph, option
     },
     getTransform: () => transform,
     setTransform(t) {
-      if (!(Number.isFinite(t.k) && t.k > 0 && Number.isFinite(t.x) && Number.isFinite(t.y))) return; // a bad transform never recovers
+      if (!isUsable(t)) return;
       transform = t;
       applyTransform();
     },
     fit,
     getSelection: snapshot,
     setSelection(next) {
-      selection = toSets(next);
-      rebuild();
-      emitSelection();
+      changeSelection(toSets(next));
     },
     destroy() {
       detach();

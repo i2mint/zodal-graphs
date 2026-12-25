@@ -9,7 +9,7 @@
  */
 
 import type { CanonicalGraph, GraphEdge, GraphLayout, GraphNode } from '@zodal/graph-core';
-import { layout as computeLayout, type LayoutOptions, type Positions } from '@zodal/graph-layout';
+import { layout as computeLayout, type LayoutOptions, type Position, type Positions } from '@zodal/graph-layout';
 import { courseBetween, edgePoints, loopAt, type EdgeCourse, type Point } from './curve.js';
 import { boundsOf, type Box } from './transform.js';
 
@@ -53,11 +53,11 @@ export interface SceneOptions {
   layout?: GraphLayout;
   /** Options of the layout engine (separations, focus, rank). */
   layoutOptions?: LayoutOptions;
-  /** Positions the caller has already (override the layout, node by node). */
+  /** Positions the caller has already (override the layout, node by node). One with a coordinate that is not a finite number counts as not given. */
   positions?: Positions;
-  /** Per-node style over the defaults. */
+  /** Per-node style over the defaults. A key that is `undefined`, or a number that cannot be drawn (`NaN`, a negative radius), leaves the default. */
   nodeStyle?: (node: GraphNode, ctx: StyleContext) => Partial<NodeStyle> | void;
-  /** Per-edge style over the defaults. */
+  /** Per-edge style over the defaults, in the same way. */
   edgeStyle?: (edge: GraphEdge, ctx: StyleContext) => Partial<EdgeStyle> | void;
   /** The text of a node; default its `data.label`, `data.name`, else its id. */
   label?: (node: GraphNode) => string;
@@ -99,7 +99,7 @@ export interface Scene {
   nodes: SceneNode[];
   edges: SceneEdge[];
   groups: SceneGroup[];
-  /** Everything's bounding box, or `null` for an empty graph. */
+  /** The bounding box of all the shapes (the text is not counted), or `null` for an empty graph. */
   bounds: Box | null;
 }
 
@@ -122,23 +122,36 @@ export function defaultLabel(node: GraphNode): string {
   return typeof text === 'string' || typeof text === 'number' ? String(text) : String(node.id);
 }
 
+/** A position that can be drawn, else `undefined`. */
+const usable = (p: Position | null | undefined): Position | undefined => (Number.isFinite(p?.x) && Number.isFinite(p?.y) ? p! : undefined);
+
+/** What `positions` itself has for a node: an id may be `constructor`, which every object inherits. */
+const positionIn = (positions: Positions | undefined, id: string): Position | undefined => (positions && Object.hasOwn(positions, id) ? usable(positions[id]) : undefined);
+
 /**
  * Positions for every node: the caller's `positions`, then the layout's, then the node's own `position` hint, else the origin.
  * With no `layout` option and a `position` on every node, the nodes' hints are used and no layout runs.
+ * A position with a coordinate that is not a finite number counts as not given, wherever it comes from.
  */
 export function placeNodes(graph: CanonicalGraph, options: SceneOptions = {}): Positions {
-  if (!options.layout && graph.nodes.length > 0 && graph.nodes.every((n) => n.position)) {
-    return Object.fromEntries(graph.nodes.map((n) => [String(n.id), options.positions?.[String(n.id)] ?? n.position!]));
+  const given = (node: GraphNode): Position | undefined => positionIn(options.positions, String(node.id));
+  if (!options.layout && graph.nodes.length > 0 && graph.nodes.every((n) => usable(n.position))) {
+    return Object.fromEntries(graph.nodes.map((n) => [String(n.id), given(n) ?? n.position!]));
   }
   const { groupBy } = options;
   const byId = groupBy && new Map(graph.nodes.map((n) => [String(n.id), n]));
   // a group box should hold its members only: the layered and force layouts keep them together
   const layoutOptions = byId ? { groupBy: (id: string) => groupBy(byId.get(String(id))!), ...options.layoutOptions } : options.layoutOptions;
   const computed = computeLayout(graph, options.layout ?? DEFAULT_LAYOUT, layoutOptions);
-  const out: Positions = {};
-  for (const node of graph.nodes) {
-    const id = String(node.id);
-    out[id] = options.positions?.[id] ?? computed[id] ?? node.position ?? { x: 0, y: 0 };
+  return Object.fromEntries(graph.nodes.map((n) => [String(n.id), given(n) ?? positionIn(computed, String(n.id)) ?? usable(n.position) ?? { x: 0, y: 0 }]));
+}
+
+/** The defaults with what a style hook answered over them: one record with a hole in it should not spoil the whole picture. */
+function styled<S extends object>(base: S, over: Partial<S> | void): S {
+  const out = { ...base };
+  for (const [key, value] of Object.entries(over ?? {}) as [keyof S, S[keyof S]][]) {
+    // the numbers of a style are a radius, a width and an opacity
+    if (typeof base[key] === 'number' ? Number.isFinite(value) && (value as number) >= 0 : value !== undefined && value !== null) out[key] = value;
   }
   return out;
 }
@@ -167,7 +180,8 @@ export function buildScene(graph: CanonicalGraph, options: SceneOptions = {}): S
       opacity: 1,
     };
     const { x, y } = positions[id]!;
-    return { ...base, ...(options.nodeStyle?.(node, ctx) ?? {}), id, type: node.type, x, y, selected: isSelected };
+    const style = styled(base, options.nodeStyle?.(node, ctx));
+    return { ...style, label: String(style.label ?? ''), id, type: node.type, x, y, selected: isSelected };
   });
   const byId = new Map(nodes.map((n) => [n.id, n]));
 
@@ -179,7 +193,7 @@ export function buildScene(graph: CanonicalGraph, options: SceneOptions = {}): S
     const id = String(edge.id);
     const isSelected = selected.edges.has(id);
     const base: EdgeStyle = { stroke: isSelected ? DEFAULT_SELECTED_STROKE : DEFAULT_EDGE_STROKE, width: isSelected ? 2.5 : 1.5, opacity: 0.8, dashed: false };
-    edges.push({ ...base, ...(options.edgeStyle?.(edge, ctx) ?? {}), id, source: String(edge.source), target: String(edge.target), directed: graph.directed, ...course, selected: isSelected });
+    edges.push({ ...styled(base, options.edgeStyle?.(edge, ctx)), id, source: String(edge.source), target: String(edge.target), directed: graph.directed, ...course, selected: isSelected });
   });
 
   const groups = buildGroups(graph, nodes, options);
@@ -236,6 +250,6 @@ function buildGroups(graph: CanonicalGraph, nodes: SceneNode[], options: SceneOp
   });
   return [...members].map(([name, list]) => {
     const box = boundsOf(list.map((n) => ({ x: n.x, y: n.y, r: n.r + GROUP_PADDING })))!;
-    return { name, box, members: list.map((n) => n.id), fill: DEFAULT_GROUP_FILL, stroke: DEFAULT_GROUP_STROKE, ...(options.groupStyle?.(name) ?? {}) };
+    return { name, box, members: list.map((n) => n.id), ...styled<GroupStyle>({ fill: DEFAULT_GROUP_FILL, stroke: DEFAULT_GROUP_STROKE }, options.groupStyle?.(name)) };
   });
 }
