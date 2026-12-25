@@ -216,7 +216,7 @@ describe('force layout', () => {
       return Math.max(range(at.map((q) => q.x)), range(at.map((q) => q.y))) / (80 * Math.sqrt(at.length)); // 1: a square with a node every 80
     };
     // Made here, in this order, so that each is the same graph whichever tests run. One layout per test: the first two are
-    // the slowest of the package, and a busy CI runner takes ten times as long as a desk machine.
+    // the slowest of the package, and a busy CI runner takes many times as long as a desk machine.
     const [dense, withBigGroup, sparse] = [random(1000, 10000), random(700, 2000), random(300, 300)];
 
     it('when the graph is dense', () => {

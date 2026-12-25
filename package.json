@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "turbo build",
-    "test": "turbo test",
+    "test": "turbo test --concurrency=50%",
     "test:integration": "vitest run --config tests/vitest.config.ts",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
