@@ -173,6 +173,14 @@ describe('the fit of a wide graph', () => {
     expect(wheel(300) / k).toBeCloseTo(1);
   });
 
+  it('shows all of a hub with 800 neighbours, on a ring that has room for them', () => {
+    roomOf(360, 400);
+    const v = mount(graphOf(['hub', ...ids], ids.map((id): [string, string] => ['hub', id])), { layout: { algorithm: 'radial', params: { focus: ['hub'] } } });
+    const { k, x, y } = v.getTransform();
+    expect(v.scene.nodes.filter((n) => n.x * k + x > 0 && n.x * k + x < 360 && n.y * k + y > 0 && n.y * k + y < 400)).toHaveLength(801);
+    expect(Math.hypot(v.scene.nodes[1]!.x, v.scene.nodes[1]!.y)).toBeGreaterThan(10000); // 800 times 80, around
+  });
+
   it('a limit that the page sets holds, and a small graph cannot be zoomed out of sight', () => {
     expect(mount(chain, { minZoom: 0.5 }).getTransform().k).toBe(0.5);
     view!.destroy();
